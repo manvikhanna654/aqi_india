@@ -1,0 +1,4822 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1.0" />
+  <title>AQI India — City Air Quality Forecaster</title>
+  <meta name="description" content="ML-powered AQI forecasting and zone clustering for 26 Indian cities" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;600;700&family=DM+Mono:wght@400;500&display=swap"
+    rel="stylesheet" />
+  <script type="module" src="https://unpkg.com/@splinetool/viewer@1.12.74/build/spline-viewer.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #080d1a;
+      --card: #0d1425;
+      --border: #1e2d4a;
+      --accent: #3b82f6;
+      --accent2: #60a5fa;
+      --text: #e2e8f0;
+      --muted: #64748b;
+      --good: #00e400;
+      --sat: #9cff04;
+      --mod: #ffff00;
+      --poor: #ff7e00;
+      --vpoor: #ff0000;
+      --severe: #8f3f97;
+      --r: 12px;
+      --font: 'Rajdhani', sans-serif;
+      --mono: 'DM Mono', monospace;
+    }
+
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font);
+    }
+
+    body {
+      background-image: repeating-linear-gradient(0deg, transparent, transparent 39px, rgba(30, 45, 74, .3) 40px), repeating-linear-gradient(90deg, transparent, transparent 39px, rgba(30, 45, 74, .3) 40px);
+    }
+
+    ::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    ::-webkit-scrollbar-track {
+      background: var(--card);
+    }
+
+    ::-webkit-scrollbar-thumb {
+      background: var(--border);
+      border-radius: 3px;
+    }
+
+    #app {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 24px;
+      height: 60px;
+      background: rgba(13, 20, 37, .95);
+      border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(12px);
+      z-index: 100;
+      flex-shrink: 0;
+    }
+
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .logo-icon {
+      width: 36px;
+      height: 36px;
+      background: linear-gradient(135deg, var(--accent), #1d4ed8);
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+    }
+
+    .logo-text {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: 1px;
+    }
+
+    .logo-text span {
+      color: var(--accent);
+    }
+
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .live-indicator {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .live-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--good);
+      animation: pulse-dot 2s infinite;
+    }
+
+    @keyframes pulse-dot {
+
+      0%,
+      100% {
+        opacity: 1;
+        transform: scale(1);
+      }
+
+      50% {
+        opacity: .5;
+        transform: scale(1.3);
+      }
+    }
+
+    .header-time {
+      font-family: var(--mono);
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    nav {
+      display: flex;
+      gap: 2px;
+      padding: 8px 24px;
+      background: rgba(8, 13, 26, .8);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .tab {
+      padding: 8px 20px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 14px;
+      letter-spacing: .5px;
+      transition: all .25s;
+      border: 1px solid transparent;
+      color: var(--muted);
+    }
+
+    .tab:hover {
+      color: var(--text);
+      background: rgba(59, 130, 246, .08);
+    }
+
+    .tab.active {
+      color: #fff;
+      background: rgba(59, 130, 246, .18);
+      border-color: rgba(59, 130, 246, .35);
+      box-shadow: 0 0 16px rgba(59, 130, 246, .2);
+    }
+
+    #content {
+      flex: 1;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .tab-pane {
+      display: none;
+      height: 100%;
+      overflow: auto;
+      padding: 20px 24px;
+    }
+
+    .tab-pane.active {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      animation: fadeSlide .35s ease;
+    }
+
+    @keyframes fadeSlide {
+      from {
+        opacity: 0;
+        transform: translateY(10px);
+      }
+
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--r);
+      padding: 20px;
+      transition: box-shadow .25s;
+    }
+
+    .card:hover {
+      box-shadow: 0 0 24px rgba(59, 130, 246, .08);
+    }
+
+    .card-title {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin-bottom: 14px;
+    }
+
+    .stat-value {
+      font-family: var(--mono);
+      font-size: 26px;
+      font-weight: 500;
+    }
+
+    .stat-label {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    .grid2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .grid3 {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 16px;
+    }
+
+    .grid4 {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+    }
+
+    .flex {
+      display: flex;
+      gap: 12px;
+    }
+
+    .flex-col {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .skeleton {
+      background: linear-gradient(90deg, var(--card) 25%, #111827 50%, var(--card) 75%);
+      background-size: 200% 100%;
+      animation: shimmer 1.5s infinite;
+      border-radius: 6px;
+    }
+
+    @keyframes shimmer {
+      0% {
+        background-position: 200% 0;
+      }
+
+      100% {
+        background-position: -200% 0;
+      }
+    }
+
+    .skel-line {
+      height: 14px;
+      margin: 6px 0;
+    }
+
+    .skel-block {
+      height: 60px;
+      margin: 8px 0;
+    }
+
+    .aqi-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 20px;
+      font-family: var(--mono);
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    .btn {
+      padding: 10px 20px;
+      border-radius: 8px;
+      border: none;
+      cursor: pointer;
+      font-family: var(--font);
+      font-weight: 600;
+      font-size: 14px;
+      letter-spacing: .5px;
+      transition: all .25s;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+    }
+
+    .btn-primary:hover {
+      background: #2563eb;
+      box-shadow: 0 0 20px rgba(59, 130, 246, .4);
+    }
+
+    .btn-outline {
+      background: transparent;
+      color: var(--accent);
+      border: 1px solid var(--accent);
+    }
+
+    .btn-outline:hover {
+      background: rgba(59, 130, 246, .1);
+    }
+
+    .btn-danger {
+      background: #dc2626;
+      color: #fff;
+    }
+
+    .btn-danger:hover {
+      background: #b91c1c;
+      box-shadow: 0 0 20px rgba(220, 38, 38, .4);
+    }
+
+    .slider-wrap {
+      margin: 10px 0;
+    }
+
+    .slider-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 13px;
+      margin-bottom: 6px;
+    }
+
+    .slider-label .val {
+      font-family: var(--mono);
+      font-weight: 500;
+    }
+
+    input[type=range] {
+      width: 100%;
+      height: 4px;
+      -webkit-appearance: none;
+      background: var(--border);
+      border-radius: 2px;
+      outline: none;
+    }
+
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--accent);
+      cursor: pointer;
+      box-shadow: 0 0 8px rgba(59, 130, 246, .5);
+    }
+
+    select,
+    input[type=number] {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-family: var(--font);
+      font-size: 14px;
+      width: 100%;
+      outline: none;
+    }
+
+    select:focus,
+    input[type=number]:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px rgba(59, 130, 246, .15);
+    }
+
+    .progress-bar-wrap {
+      background: var(--bg);
+      border-radius: 20px;
+      height: 8px;
+      overflow: hidden;
+    }
+
+    .progress-bar {
+      height: 100%;
+      border-radius: 20px;
+      transition: width .4s ease;
+      background: linear-gradient(90deg, var(--accent), #60a5fa);
+    }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 10px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: 600;
+      background: rgba(59, 130, 246, .12);
+      color: var(--accent2);
+      border: 1px solid rgba(59, 130, 246, .25);
+      margin: 2px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    th {
+      text-align: left;
+      padding: 10px 12px;
+      color: var(--muted);
+      font-weight: 600;
+      letter-spacing: .8px;
+      font-size: 11px;
+      text-transform: uppercase;
+      border-bottom: 1px solid var(--border);
+    }
+
+    td {
+      padding: 10px 12px;
+      border-bottom: 1px solid rgba(30, 45, 74, .5);
+      font-family: var(--mono);
+    }
+
+    tr:hover td {
+      background: rgba(59, 130, 246, .04);
+    }
+
+    .divider {
+      height: 1px;
+      background: var(--border);
+      margin: 16px 0;
+    }
+
+    /* MAP TAB */
+    #pane-map {
+      flex-direction: row !important;
+      padding: 0 !important;
+      gap: 0 !important;
+    }
+
+    #map-sidebar {
+      width: 280px;
+      flex-shrink: 0;
+      background: var(--card);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      padding: 16px;
+      gap: 12px;
+      overflow-y: auto;
+    }
+
+    #map-container {
+      flex: 1;
+      position: relative;
+    }
+
+    #map {
+      width: 100%;
+      height: 100%;
+    }
+
+    .map-stat-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+
+    .map-stat-label {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+
+    .map-stat-value {
+      font-family: var(--mono);
+      font-size: 18px;
+      font-weight: 500;
+    }
+
+    .map-stat-city {
+      font-size: 12px;
+      color: var(--accent2);
+      margin-top: 2px;
+    }
+
+    #month-slider-wrap {
+      padding: 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+
+    #month-display {
+      font-family: var(--mono);
+      font-size: 13px;
+      color: var(--accent);
+      margin-bottom: 8px;
+      text-align: center;
+    }
+
+    .aqi-legend {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+    }
+
+    .legend-title {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      margin: 4px 0;
+    }
+
+    .legend-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    /* Pulsing map markers */
+    .pulse-ring {
+      border-radius: 50%;
+      animation: pulse-ring 2s ease infinite;
+    }
+
+    @keyframes pulse-ring {
+      0% {
+        transform: scale(.8);
+        opacity: 1;
+      }
+
+      100% {
+        transform: scale(2.2);
+        opacity: 0;
+      }
+    }
+
+    /* Gauge SVG */
+    #gauge-svg {
+      display: block;
+      margin: 0 auto;
+    }
+
+    /* Contribution bars */
+    .contrib-bar-wrap {
+      margin: 6px 0;
+    }
+
+    .contrib-bar-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      margin-bottom: 4px;
+    }
+
+    .contrib-bar-bg {
+      background: var(--bg);
+      border-radius: 4px;
+      height: 8px;
+      overflow: hidden;
+    }
+
+    .contrib-bar {
+      height: 100%;
+      border-radius: 4px;
+      background: linear-gradient(90deg, var(--accent), var(--accent2));
+      transition: width .7s ease;
+    }
+
+    /* Advisory grid */
+    .adv-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .adv-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--bg);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 13px;
+    }
+
+    .adv-icon {
+      font-size: 18px;
+    }
+
+    /* Cluster cards */
+    .cluster-card {
+      border-radius: var(--r);
+      padding: 18px;
+      border: 1px solid var(--border);
+      background: var(--card);
+    }
+
+    .cluster-card .left-bar {
+      width: 4px;
+      height: 100%;
+      border-radius: 4px;
+      position: absolute;
+      left: 0;
+      top: 0;
+    }
+
+    /* t-SNE canvas */
+    #tsne-canvas {
+      background: var(--bg);
+      border-radius: var(--r);
+      border: 1px solid var(--border);
+    }
+
+    /* Pipeline flowchart */
+    .pipeline {
+      display: flex;
+      align-items: center;
+      gap: 0;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .pipe-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 16px;
+      font-size: 13px;
+      font-weight: 600;
+      text-align: center;
+      min-width: 110px;
+    }
+
+    .pipe-box.highlight {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .pipe-arrow {
+      color: var(--muted);
+      font-size: 20px;
+      padding: 0 4px;
+    }
+
+    /* Retrain progress */
+    #retrain-steps {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 16px;
+    }
+
+    .retrain-step {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+      color: var(--muted);
+      transition: color .3s;
+    }
+
+    .retrain-step.done {
+      color: var(--good);
+    }
+
+    .retrain-step.active {
+      color: var(--text);
+    }
+
+    .step-icon {
+      font-size: 16px;
+      width: 20px;
+      text-align: center;
+    }
+
+    /* WHO comparison */
+    .who-bar-wrap {
+      margin: 6px 0;
+    }
+
+    .who-bar-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      margin-bottom: 3px;
+      color: var(--muted);
+    }
+
+    .who-bar-bg {
+      background: var(--bg);
+      border-radius: 3px;
+      height: 6px;
+      overflow: hidden;
+    }
+
+    .who-bar {
+      height: 100%;
+      border-radius: 3px;
+      transition: width .6s ease;
+    }
+
+    /* Compare tab */
+    #compare-a-dot {
+      color: var(--accent);
+    }
+
+    #compare-b-dot {
+      color: #f97316;
+    }
+
+    .verdict-card {
+      text-align: center;
+      padding: 24px;
+      border-radius: var(--r);
+      background: var(--card);
+      border: 1px solid var(--border);
+    }
+
+    .verdict-winner {
+      font-size: 32px;
+      font-weight: 700;
+      color: var(--good);
+      margin: 8px 0;
+    }
+
+    /* What-if */
+    .whatif-cards {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      gap: 16px;
+      align-items: center;
+      margin-top: 16px;
+    }
+
+    .whatif-aqi-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--r);
+      padding: 20px;
+      text-align: center;
+    }
+
+    .whatif-arrow {
+      font-size: 28px;
+      color: var(--muted);
+      text-align: center;
+    }
+
+    .whatif-val {
+      font-family: var(--mono);
+      font-size: 36px;
+      font-weight: 500;
+    }
+
+    /* HOME PANE */
+    #pane-home {
+      padding: 0 !important;
+      overflow: hidden !important;
+      position: relative;
+    }
+
+    #pane-home spline-viewer {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+
+    #home-overlay-content {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      padding-bottom: 48px;
+      pointer-events: none;
+      background: radial-gradient(ellipse at center bottom, rgba(8, 13, 26, .0) 0%, rgba(8, 13, 26, .55) 100%);
+    }
+
+    .home-pill-stats {
+      display: flex;
+      gap: 32px;
+      background: rgba(8, 13, 26, .55);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(59, 130, 246, .25);
+      border-radius: 60px;
+      padding: 14px 40px;
+      pointer-events: auto;
+    }
+
+    .home-pill-stat {
+      text-align: center;
+    }
+
+    .home-pill-val {
+      font-family: var(--mono);
+      font-size: 22px;
+      font-weight: 500;
+      color: var(--accent2);
+    }
+
+    .home-pill-lbl {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 1.5px;
+      color: rgba(226, 232, 240, .45);
+      margin-top: 2px;
+    }
+
+    /* MAP LAYER TOGGLE BUTTONS */
+    .btn-layer {
+      flex: 1;
+      padding: 7px 4px;
+      border-radius: 6px;
+      border: 1px solid rgba(30, 45, 74, .8);
+      background: rgba(13, 20, 37, .6);
+      color: var(--muted);
+      font-family: var(--font);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: .3px;
+      cursor: pointer;
+      transition: all .2s;
+      text-align: center;
+      white-space: nowrap;
+    }
+
+    .btn-layer:hover {
+      color: var(--text);
+      background: rgba(59, 130, 246, .1);
+      border-color: rgba(59, 130, 246, .4);
+    }
+
+    /* Active states per mode */
+    #layer-dark.active-layer {
+      background: rgba(59, 130, 246, .18);
+      border-color: rgba(59, 130, 246, .5);
+      color: var(--accent2);
+      box-shadow: 0 0 10px rgba(59, 130, 246, .25);
+    }
+
+    #layer-terrain.active-layer {
+      background: rgba(34, 197, 94, .14);
+      border-color: rgba(34, 197, 94, .55);
+      color: #4ade80;
+      box-shadow: 0 0 10px rgba(34, 197, 94, .25);
+    }
+
+    #layer-sat.active-layer {
+      background: rgba(251, 191, 36, .12);
+      border-color: rgba(251, 191, 36, .5);
+      color: #fbbf24;
+      box-shadow: 0 0 10px rgba(251, 191, 36, .2);
+    }
+  </style>
+
+  <!-- ═══ ENTERPRISE GEE DESIGN SYSTEM ════════════════════════════════════ -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap"
+    rel="stylesheet" />
+  <style>
+    /* ┌─────────────────────────────────────────────────────────────────────┐
+       │  DESIGN TOKENS — LIGHT (default) + DARK                           │
+       └─────────────────────────────────────────────────────────────────────┘ */
+    :root {
+      /* Surfaces */
+      --ds-bg: #F8FAFC;
+      --ds-surface: #FFFFFF;
+      --ds-surface2: #F1F5F9;
+      --ds-border: #E2E8F0;
+      --ds-border2: #CBD5E1;
+      /* Text */
+      --ds-text: #0F172A;
+      --ds-text2: #475569;
+      --ds-text3: #94A3B8;
+      /* Brand */
+      --ds-blue: #2563EB;
+      --ds-blue-h: #1D4ED8;
+      --ds-blue-lt: #EFF6FF;
+      --ds-blue-ring: rgba(37, 99, 235, 0.25);
+      --ds-cyan: #0891B2;
+      --ds-cyan-lt: #ECFEFF;
+      --ds-green: #059669;
+      --ds-green-lt: #ECFDF5;
+      --ds-amber: #D97706;
+      --ds-red: #DC2626;
+      --ds-red-lt: #FEF2F2;
+      /* Shadows */
+      --ds-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.05);
+      --ds-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.10), 0 1px 2px rgba(0, 0, 0, 0.06);
+      --ds-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.10), 0 2px 4px -2px rgba(0, 0, 0, 0.06);
+      --ds-shadow-md: 0 10px 15px -3px rgba(0, 0, 0, 0.10), 0 4px 6px -4px rgba(0, 0, 0, 0.05);
+      --ds-shadow-xl: 0 20px 25px -5px rgba(0, 0, 0, 0.10), 0 8px 10px -6px rgba(0, 0, 0, 0.04);
+      /* Header */
+      --ds-header: #1E293B;
+      --ds-nav: #FFFFFF;
+      --ds-nav-text: #475569;
+      --ds-nav-active: #2563EB;
+      /* Radius */
+      --ds-r-sm: 6px;
+      --ds-r: 10px;
+      --ds-r-lg: 14px;
+      --ds-r-xl: 20px;
+      /* Transition */
+      --ds-ease: 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+      --ds-ease-out: 0.18s cubic-bezier(0, 0, 0.2, 1);
+      /* ── Override legacy base CSS vars for LIGHT mode ── */
+      --bg: #F8FAFC;
+      --card: #FFFFFF;
+      --border: #E2E8F0;
+      --text: #0F172A;
+      --muted: #64748B;
+      --accent: #2563EB;
+      --accent2: #3B82F6;
+    }
+
+    [data-theme="dark"] {
+      --ds-bg: #0F172A;
+      --ds-surface: #1E293B;
+      --ds-surface2: #243347;
+      --ds-border: #334155;
+      --ds-border2: #475569;
+      --ds-text: #F8FAFC;
+      --ds-text2: #CBD5E1;
+      --ds-text3: #64748B;
+      --ds-blue-lt: rgba(37, 99, 235, 0.15);
+      --ds-blue-ring: rgba(37, 99, 235, 0.35);
+      --ds-cyan-lt: rgba(8, 145, 178, 0.14);
+      --ds-green-lt: rgba(5, 150, 105, 0.14);
+      --ds-red-lt: rgba(220, 38, 38, 0.14);
+      --ds-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.5);
+      --ds-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.5), 0 1px 2px rgba(0, 0, 0, 0.35);
+      --ds-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.55), 0 2px 4px -2px rgba(0, 0, 0, 0.35);
+      --ds-shadow-md: 0 10px 15px -3px rgba(0, 0, 0, 0.6), 0 4px 6px -4px rgba(0, 0, 0, 0.4);
+      --ds-shadow-xl: 0 20px 25px -5px rgba(0, 0, 0, 0.6), 0 8px 10px -6px rgba(0, 0, 0, 0.4);
+      --ds-header: #0B1120;
+      --ds-nav: #1E293B;
+      --ds-nav-text: #94A3B8;
+      --ds-nav-active: #60A5FA;
+      /* ── Override legacy base CSS vars for DARK mode ── */
+      --bg: #0F172A;
+      --card: #1E293B;
+      --border: #334155;
+      --text: #F8FAFC;
+      --muted: #94A3B8;
+      --accent: #60A5FA;
+      --accent2: #93C5FD;
+    }
+
+    /* ┌─────────────────────────────────────────────────────────────────────┐
+       │  GLOBAL TRANSITION for theme switching                             │
+       └─────────────────────────────────────────────────────────────────────┘ */
+    *,
+    *::before,
+    *::after {
+      transition:
+        background-color var(--ds-ease),
+        border-color var(--ds-ease),
+        color var(--ds-ease),
+        box-shadow var(--ds-ease),
+        fill var(--ds-ease);
+    }
+
+    /* Exclude transforms and expensive props from global transition */
+    .btn,
+    input[type=range]::-webkit-slider-thumb,
+    .tab,
+    .card {
+      transition: all var(--ds-ease) !important;
+    }
+
+    /* ┌─────────────────────────────────────────────────────────────────────┐
+       │  CORE LAYOUT                                                       │
+       └─────────────────────────────────────────────────────────────────────┘ */
+    html,
+    body {
+      background: var(--ds-bg) !important;
+      color: var(--ds-text) !important;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif !important;
+      font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+    }
+
+    body {
+      background-image: none !important;
+    }
+
+    body::before,
+    body::after {
+      display: none !important;
+    }
+
+    #app {
+      background: var(--ds-bg) !important;
+    }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar {
+      width: 5px !important;
+      height: 5px !important;
+    }
+
+    ::-webkit-scrollbar-track {
+      background: transparent !important;
+    }
+
+    ::-webkit-scrollbar-thumb {
+      background: var(--ds-border2) !important;
+      border-radius: 10px !important;
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+      background: var(--ds-text3) !important;
+    }
+
+    /* ┌─────────────────────────────────────────────────────────────────────┐
+       │  HEADER                                                            │
+       └─────────────────────────────────────────────────────────────────────┘ */
+    /* Header base shared styles */
+    header {
+      backdrop-filter: none !important;
+      height: 56px !important;
+    }
+
+    /* Light mode header — clean white */
+    html:not([data-theme="dark"]) header {
+      background: #FFFFFF !important;
+      border-bottom: 1px solid #E2E8F0 !important;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08) !important;
+    }
+
+    /* Dark mode header — deep slate */
+    html[data-theme="dark"] header {
+      background: #0B1120 !important;
+      border-bottom: 1px solid rgba(0, 0, 0, 0.35) !important;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45) !important;
+    }
+
+    .logo-icon {
+      background: var(--ds-blue) !important;
+      border-radius: var(--ds-r-sm) !important;
+      box-shadow: none !important;
+    }
+
+    /* Logo text — dark in light mode */
+    html:not([data-theme="dark"]) .logo-text {
+      font-family: 'Inter', sans-serif !important;
+      font-weight: 700 !important;
+      font-size: 15px !important;
+      letter-spacing: -0.2px !important;
+      color: #0F172A !important;
+      background: none !important;
+      -webkit-background-clip: unset !important;
+      -webkit-text-fill-color: #0F172A !important;
+      background-clip: unset !important;
+    }
+
+    html:not([data-theme="dark"]) .logo-text span {
+      color: #2563EB !important;
+      -webkit-text-fill-color: #2563EB !important;
+    }
+
+    /* Logo text — light in dark mode */
+    html[data-theme="dark"] .logo-text {
+      font-family: 'Inter', sans-serif !important;
+      font-weight: 700 !important;
+      font-size: 15px !important;
+      letter-spacing: -0.2px !important;
+      color: #F8FAFC !important;
+      background: none !important;
+      -webkit-background-clip: unset !important;
+      -webkit-text-fill-color: #F8FAFC !important;
+      background-clip: unset !important;
+    }
+
+    html[data-theme="dark"] .logo-text span {
+      color: #60A5FA !important;
+      -webkit-text-fill-color: #60A5FA !important;
+    }
+
+    /* Live indicator */
+    html:not([data-theme="dark"]) .live-indicator {
+      font-family: 'Inter', sans-serif !important;
+      font-size: 11px !important;
+      font-weight: 500 !important;
+      color: #475569 !important;
+      text-shadow: none !important;
+    }
+
+    html[data-theme="dark"] .live-indicator {
+      font-family: 'Inter', sans-serif !important;
+      font-size: 11px !important;
+      font-weight: 500 !important;
+      color: #94A3B8 !important;
+      text-shadow: none !important;
+    }
+
+    .live-dot {
+      background: #10B981 !important;
+      box-shadow: none !important;
+    }
+
+    /* Header time */
+    html:not([data-theme="dark"]) .header-time {
+      font-family: 'Inter', sans-serif !important;
+      font-size: 12px !important;
+      color: #64748B !important;
+    }
+
+    html[data-theme="dark"] .header-time {
+      font-family: 'Inter', sans-serif !important;
+      font-size: 12px !important;
+      color: #64748B !important;
+    }
+
+    /* ┌─────────────────────────────────────────────────────────────────────┐
+       │  NAV / TAB BAR                                                     │
+       └─────────────────────────────────────────────────────────────────────┘ */
+    nav {
+      border-bottom: 1px solid var(--ds-border) !important;
+      backdrop-filter: none !important;
+      padding: 0 20px !important;
+      gap: 0 !important;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05) !important;
+    }
+
+    /* Light theme nav — white */
+    html:not([data-theme="dark"]) nav {
+      background: #FFFFFF !important;
+      border-bottom-color: #E2E8F0 !important;
+    }
+
+    /* Dark theme nav — slate */
+    html[data-theme="dark"] nav {
+      background: #1E293B !important;
+      border-bottom-color: #334155 !important;
+    }
+
+    .tab {
+      font-family: 'Inter', sans-serif !important;
+      font-weight: 500 !important;
+      font-size: 13px !important;
+      letter-spacing: -0.1px !important;
+      padding: 0 18px !important;
+      height: 46px !important;
+      line-height: 46px !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      border-radius: 0 !important;
+      border: none !important;
+      color: var(--ds-nav-text) !important;
+      position: relative !important;
+      cursor: pointer !important;
+      user-select: none !important;
+      background: transparent !important;
+      box-shadow: none !important;
+      text-shadow: none !important;
+    }
+
+    .tab::after {
+      content: '';
+      position: absolute;
+      bottom: 0;
+      left: 18px;
+      right: 18px;
+      height: 2px;
+      background: var(--ds-blue);
+      border-radius: 2px 2px 0 0;
+      transform: scaleX(0);
+      transition: transform var(--ds-ease-out);
+    }
+
+    .tab:hover {
+      color: var(--ds-text) !important;
+      background: var(--ds-surface2) !important;
+    }
+
+    .tab.active {
+      color: var(--ds-nav-active) !important;
+      background: transparent !important;
+      font-weight: 600 !important;
+    }
+
+    .tab.active::after {
+      transform: scaleX(1) !important;
+    }
+
+    /* ┌─────────────────────────────────────────────────────────────────────┐
+       │  CONTENT AREA                                                      │
+       └─────────────────────────────────────────────────────────────────────┘ */
+    #content,
+    .tab-pane {
+      background: var(--ds-bg) !important;
+    }
+
+    .tab-pane.active {
+      animation: ds-fade-in var(--ds-ease) !important;
+    }
+
+    @keyframes ds-fade-in {
+      from {
+        opacity: 0;
+        transform: translateY(6px);
+      }
+
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    /* ┌─────────────────────────────────────────────────────────────────────┐
+       │  CARDS & PANELS                                                    │
+       └─────────────────────────────────────────────────────────────────────┘ */
+    .card {
+      background: var(--ds-surface) !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+      border: 1px solid var(--ds-border) !important;
+      border-radius: var(--ds-r) !important;
+      box-shadow: var(--ds-shadow-sm) !important;
+      transition: box-shadow var(--ds-ease), transform var(--ds-ease) !important;
+    }
+
+    .card:hover {
+      box-shadow: var(--ds-shadow) !important;
+      transform: translateY(-1px) !important;
+    }
+
+    .card::before,
+    .card::after {
+      display: none !important;
+    }
+
+    [data-theme="dark"] .card {
+      background: var(--ds-surface) !important;
+      border-color: var(--ds-border) !important;
+    }
+
+    .card-title {
+      font-family: 'Inter', sans-serif !important;
+      font-size: 10.5px !important;
+      font-weight: 600 !important;
+      letter-spacing: 0.6px !important;
+      text-transform: uppercase !important;
+      color: var(--ds-text3) !important;
+      text-shadow: none !important;
+      border-bottom: 1px solid var(--ds-border) !important;
+      padding-bottom: 10px !important;
+      margin-bottom: 16px !important;
+    }
+
+    /* ┌─────────────────────────────────────────────────────────────────────┐
+       │  STAT VALUES & LABELS                                              │
+       └─────────────────────────────────────────────────────────────────────┘ */
+    .stat-value {
+      font-family: 'Inter', sans-serif !important;
+      font-size: 28px !important;
+      font-weight: 600 !important;
+      letter-spacing: -1px !important;
+      color: var(--ds-text) !important;
+      background: none !important;
+      -webkit-background-clip: unset !important;
+      -webkit-text-fill-color: var(--ds-text) !important;
+      background-clip: unset !important;
+    }
+
+    .stat-label {
+      font-family: 'Inter', sans-serif !important;
+      font-size: 11px !important;
+      font-weight: 400 !important;
+      color: var(--ds-text3) !important;
+      letter-spacing: 0.2px !important;
+      text-transform: none !important;
+    }
+
+    /* ┌─────────────────────────────────────────────────────────────────────┐
+       │  BUTTONS                                                           │
+       └─────────────────────────────────────────────────────────────────────┘ */
+    .btn {
+      font-family: 'Inter', sans-serif !important;
+      font-size: 13px !important;
+      font-weight: 500 !important;
+      letter-spacing: -0.1px !important;
+      border-radius: var(--ds-r-sm) !important;
+      padding: 8px 16px !important;
+      transition: all var(--ds-ease) !important;
+      cursor: pointer !important;
+    }
+
+    .btn-primary {
+      background: var(--ds-blue) !important;
+      color: #fff !important;
+      border: none !important;
+      box-shadow: 0 1px 2px rgba(37, 99, 235, 0.3), 0 0 0 1px rgba(37, 99, 235, 0.08) !important;
+    }
+
+    .btn-primary:hover {
+      background: var(--ds-blue-h) !important;
+      box-shadow: 0 4px 8px rgba(37, 99, 235, 0.35) !important;
+      transform: translateY(-1px) !important;
+    }
+
+    .btn-primary:active {
+      transform: translateY(0) !important;
+    }
+
+    .btn-outline {
+      background: transparent !important;
+      color: var(--ds-blue) !important;
+      border: 1.5px solid var(--ds-blue) !important;
+      box-shadow: none !important;
+    }
+
+    .btn-outline:hover {
+      background: var(--ds-blue-lt) !important;
+      box-shadow: 0 2px 6px rgba(37, 99, 235, 0.15) !important;
+      transform: translateY(-1px) !important;
+    }
+
+    .btn-danger {
+      background: var(--ds-red) !important;
+      color: #fff !important;
+      border: none !important;
+      box-shadow: 0 1px 2px rgba(220, 38, 38, 0.25) !important;
+    }
+
+    .btn-danger:hover {
+      background: #B91C1C !important;
+      box-shadow: 0 4px 8px rgba(220, 38, 38, 0.35) !important;
+      transform: translateY(-1px) !important;
+    }
+
+    /* Specific buttons */
+    #predict-btn {
+      background: var(--ds-blue) !important;
+      color: #fff !important;
+      border: none !important;
+      box-shadow: 0 1px 2px rgba(37, 99, 235, 0.3) !important;
+      font-size: 13px !important;
+      font-weight: 600 !important;
+      letter-spacing: 0.1px !important;
+      overflow: visible !important;
+    }
+
+    #predict-btn::after {
+      display: none !important;
+    }
+
+    #predict-btn:hover {
+      background: var(--ds-blue-h) !important;
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.4) !important;
+      transform: translateY(-1px) !important;
+    }
+
+    #play-timelapse {
+      background: var(--ds-surface) !important;
+      color: var(--ds-blue) !important;
+      border: 1.5px solid var(--ds-border) !important;
+      box-shadow: var(--ds-shadow-xs) !important;
+      animation: none !important;
+    }
+
+    #play-timelapse:hover {
+      background: var(--ds-blue-lt) !important;
+      border-color: var(--ds-blue) !important;
+      transform: translateY(-1px) !important;
+      box-shadow: var(--ds-shadow-sm) !important;
+    }
+
+    #compare-btn {
+      background: var(--ds-blue) !important;
+      color: #fff !important;
+      border: none !important;
+    }
+
+    #compare-btn:hover {
+      background: var(--ds-blue-h) !important;
+      transform: translateY(-1px) !important;
+    }
+
+    /* ┌─────────────────────────────────────────────────────────────────────┐
+       │  SLIDERS                                                           │
+       └─────────────────────────────────────────────────────────────────────┘ */
+    input[type=range] {
+      height: 4px !important;
+      border-radius: 2px !important;
+      background: linear-gradient(90deg, #00e400 0%, #9cff04 22%, #ffff00 44%, #ff7e00 66%, #ff0000 88%, #8f3f97 100%) !important;
+      box-shadow: none !important;
+      accent-color: var(--ds-blue);
+    }
+
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 15px !important;
+      height: 15px !important;
+      border-radius: 50% !important;
+      background: var(--ds-blue) !important;
+      border: 2px solid var(--ds-surface) !important;
+      box-shadow: 0 0 0 1px var(--ds-blue), var(--ds-shadow-xs) !important;
+      cursor: pointer;
+      transition: transform var(--ds-ease), box-shadow var(--ds-ease) !important;
+    }
+
+    input[type=range]::-webkit-slider-thumb:hover {
+      transform: scale(1.3) !important;
+      box-shadow: 0 0 0 4px var(--ds-blue-ring), 0 0 0 1px var(--ds-blue) !important;
+    }
+
+    .slider-label {
+      font-family: 'Inter', sans-serif !important;
+      font-size: 12px !important;
+    }
+
+    .slider-label .val {
+      font-weight: 600 !important;
+      color: var(--ds-blue) !important;
+      font-size: 12px !important;
+    }
+
+    /* ┌─────────────────────────────────────────────────────────────────────┐
+       │  FORMS                                                             │
+       └─────────────────────────────────────────────────────────────────────┘ */
+    select,
+    input[type=number] {
+      background: var(--ds-surface) !important;
+      border: 1.5px solid var(--ds-border) !important;
+      color: var(--ds-text) !important;
+      font-family: 'Inter', sans-serif !important;
+      font-size: 13px !important;
+      border-radius: var(--ds-r-sm) !important;
+      transition: all var(--ds-ease) !important;
+    }
+
+    select:focus,
+    input[type=number]:focus {
+      border-color: var(--ds-blue) !important;
+      outline: none !important;
+      box-shadow: 0 0 0 3px var(--ds-blue-ring) !important;
+    }
+
+    select:hover {
+      border-color: var(--ds-border2) !important;
+    }
+
+    select option {
+      background: var(--ds-surface);
+      color: var(--ds-text);
+    }
+
+    /* ┌─────────────────────────────────────────────────────────────────────┐
+       │  AQI GAUGE                                                         │
+       └─────────────────────────────────────────────────────────────────────┘ */
+    #gauge-svg {
+      filter: none !important;
+    }
+
+    #gauge-val-text {
+      font-family: 'Inter', sans-serif !important;
+      font-weight: 700 !important;
+      fill: var(--ds-text) !important;
+    }
+
+    #gauge-cat-text {
+      font-family: 'Inter', sans-serif !important;
+      fill: var(--ds-text2) !important;
+    }
+
+    /* ┌─────────────────────────────────────────────────────────────────────┐
+       │  PREDICTION CARDS                                                  │
+       └─────────────────────────────────────────────────────────────────────┘ */
+    .grid2 .card:first-child {
+      border-left: 3px solid var(--ds-blue) !important;
+    }
+
+    .grid2 .card:last-child {
+      border-left: 3px solid var(--ds-green) !important;
+    }
+
+    #knn-pred-val,
+    #lr-pred-val {
+      font-family: 'Inter', sans-serif !important;
+      font-size: 32px !important;
+      font-weight: 700 !important;
+      letter-spacing: -1.5px !important;
+      color: var(--ds-text) !important;
+      background: none !important;
+      -webkit-background-clip: unset !important;
+      -webkit-text-fill-color: var(--ds-text) !important;
+      background-clip: unset !important;
+    }
+
+    /* ┌─────────────────────────────────────────────────────────────────────┐
+       │  MAP SIDEBAR                                                       │
+       └─────────────────────────────────────────────────────────────────────┘ */
+    #map-sidebar {
+      background: var(--ds-surface) !important;
+      backdrop-filter: none !important;
+      border-right: 1px solid var(--ds-border) !important;
+      box-shadow: 1px 0 0 var(--ds-border), var(--ds-shadow-xs) !important;
+    }
+
+    .map-stat-card {
+      background: var(--ds-bg) !important;
+      backdrop-filter: none !important;
+      border: 1px solid var(--ds-border) !important;
+      border-radius: var(--ds-r-sm) !important;
+      transition: box-shadow var(--ds-ease), border-color var(--ds-ease) !important;
+    }
+
+    .map-stat-card:hover {
+      box-shadow: var(--ds-shadow-sm) !important;
+      border-color: var(--ds-border2) !important;
+      transform: none !important;
+    }
+
+    .map-stat-card:nth-child(3) {
+      border-left: 3px solid var(--ds-red) !important;
+    }
+
+    .map-stat-card:nth-child(4) {
+      border-left: 3px solid var(--ds-green) !important;
+    }
+
+    .map-stat-value {
+      font-family: 'Inter', sans-serif !important;
+      font-weight: 600 !important;
+      color: var(--ds-text) !important;
+    }
+
+    .map-stat-label {
+      font-family: 'Inter', sans-serif !important;
+      font-size: 10px !important;
+      font-weight: 500 !important;
+      letter-spacing: 0.5px !important;
+      text-transform: uppercase !important;
+      color: var(--ds-text3) !important;
+    }
+
+    .map-stat-city {
+      font-family: 'Inter', sans-serif !important;
+      color: var(--ds-blue) !important;
+      font-weight: 500 !important;
+    }
+
+    .legend-dot {
+      box-shadow: none !important;
+      filter: none !important;
+    }
+
+    .legend-title {
+      font-family: 'Inter', sans-serif !important;
+      font-size: 10px !important;
+      font-weight: 500 !important;
+      letter-spacing: 0.5px !important;
+      color: var(--ds-text3) !important;
+      text-transform: uppercase !important;
+    }
+
+    #month-slider-wrap,
+    .aqi-legend {
+      background: var(--ds-bg) !important;
+      backdrop-filter: none !important;
+      border: 1px solid var(--ds-border) !important;
+      border-radius: var(--ds-r-sm) !important;
+    }
+
+    #month-display {
+      font-family: 'Inter', sans-serif !important;
+      font-weight: 600 !important;
+      font-size: 12px !important;
+      color: var(--ds-blue) !important;
+      text-shadow: none !important;
+    }
+
+    /* ┌─────────────────────────────────────────────────────────────────────┐
+       │  CHIPS & BADGES                                                    │
+       └─────────────────────────────────────────────────────────────────────┘ */
+    .chip {
+      background: var(--ds-blue-lt) !important;
+      color: var(--ds-blue) !important;
+      border: 1px solid rgba(37, 99, 235, 0.2) !important;
+      font-family: 'Inter', sans-serif !important;
+      font-size: 11px !important;
+      font-weight: 500 !important;
+      border-radius: var(--ds-r-xl) !important;
+      transition: all var(--ds-ease) !important;
+      letter-spacing: 0 !important;
+    }
+
+    .chip:hover {
+      background: rgba(37, 99, 235, 0.15) !important;
+      box-shadow: none !important;
+      transform: none !important;
+    }
+
+    .aqi-badge {
+      font-family: 'Inter', sans-serif !important;
+      font-weight: 600 !important;
+    }
+
+    /* ┌─────────────────────────────────────────────────────────────────────┐
+       │  TABLES                                                            │
+       └─────────────────────────────────────────────────────────────────────┘ */
+    th {
+      font-family: 'Inter', sans-serif !important;
+      font-size: 10.5px !important;
+      font-weight: 600 !important;
+      letter-spacing: 0.5px !important;
+      text-transform: uppercase !important;
+      color: var(--ds-text3) !important;
+      border-bottom: 1px solid var(--ds-border) !important;
+      padding: 10px 12px !important;
+    }
+
+    td {
+      font-family: 'Inter', sans-serif !important;
+      font-size: 13px !important;
+      color: var(--ds-text2) !important;
+      padding: 10px 12px !important;
+      border-bottom: 1px solid var(--ds-border) !important;
+    }
+
+    tr:last-child td {
+      border-bottom: none !important;
+    }
+
+    tr:hover td {
+      background: var(--ds-surface2) !important;
+    }
+
+    /* ┌─────────────────────────────────────────────────────────────────────┐
+       │  PROGRESS                                                          │
+       └─────────────────────────────────────────────────────────────────────┘ */
+    .progress-bar-wrap {
+      background: var(--ds-surface2) !important;
+      border: none !important;
+      border-radius: var(--ds-r-xl) !important;
+      height: 6px !important;
+    }
+
+    .progress-bar {
+      background: linear-gradient(90deg, var(--ds-blue), var(--ds-cyan)) !important;
+      box-shadow: none !important;
+      border-radius: var(--ds-r-xl) !important;
+    }
+
+    .progress-bar::after {
+      display: none !important;
+    }
+
+    /* ┌─────────────────────────────────────────────────────────────────────┐
+       │  HOME SECTION                                                      │
+       └─────────────────────────────────────────────────────────────────────┘ */
+    .home-pill-stats {
+      background: rgba(15, 23, 42, 0.78) !important;
+      backdrop-filter: blur(16px) saturate(1.5) !important;
+      border: 1px solid rgba(255, 255, 255, 0.10) !important;
+      border-radius: var(--ds-r) !important;
+      box-shadow: var(--ds-shadow-xl) !important;
+      padding: 16px 36px !important;
+    }
+
+    .home-pill-val {
+      font-family: 'Inter', sans-serif !important;
+      font-size: 24px !important;
+      font-weight: 600 !important;
+      letter-spacing: -0.5px !important;
+      color: #F8FAFC !important;
+      text-shadow: none !important;
+    }
+
+    .home-pill-lbl {
+      font-family: 'Inter', sans-serif !important;
+      font-size: 10px !important;
+      font-weight: 500 !important;
+      letter-spacing: 0.5px !important;
+      text-transform: uppercase !important;
+      color: #94A3B8 !important;
+    }
+
+    /* ┌─────────────────────────────────────────────────────────────────────┐
+       │  MAP LAYER BUTTONS                                                 │
+       └─────────────────────────────────────────────────────────────────────┘ */
+    .btn-layer {
+      font-family: 'Inter', sans-serif !important;
+      font-size: 11px !important;
+      font-weight: 500 !important;
+      border-radius: 6px !important;
+      padding: 6px 10px !important;
+      background: var(--ds-surface) !important;
+      border: 1px solid var(--ds-border) !important;
+      color: var(--ds-text2) !important;
+      transition: all var(--ds-ease) !important;
+    }
+
+    .btn-layer:hover {
+      background: var(--ds-surface2) !important;
+      border-color: var(--ds-border2) !important;
+      color: var(--ds-text) !important;
+    }
+
+    #layer-dark.active-layer {
+      background: var(--ds-blue-lt) !important;
+      border-color: var(--ds-blue) !important;
+      color: var(--ds-blue) !important;
+      box-shadow: none !important;
+    }
+
+    #layer-terrain.active-layer {
+      background: var(--ds-green-lt) !important;
+      border-color: var(--ds-green) !important;
+      color: var(--ds-green) !important;
+      box-shadow: none !important;
+    }
+
+    #layer-sat.active-layer {
+      background: rgba(217, 119, 6, 0.1) !important;
+      border-color: var(--ds-amber) !important;
+      color: var(--ds-amber) !important;
+      box-shadow: none !important;
+    }
+
+    /* ┌─────────────────────────────────────────────────────────────────────┐
+       │  MISC COMPONENTS                                                   │
+       └─────────────────────────────────────────────────────────────────────┘ */
+    .pipe-box {
+      background: var(--ds-surface) !important;
+      border: 1px solid var(--ds-border) !important;
+      transition: all var(--ds-ease) !important;
+    }
+
+    .pipe-box:hover {
+      transform: translateY(-1px) !important;
+      box-shadow: var(--ds-shadow-sm) !important;
+      border-color: var(--ds-blue) !important;
+    }
+
+    .pipe-box.highlight {
+      border-color: var(--ds-blue) !important;
+      box-shadow: 0 0 0 3px var(--ds-blue-ring) !important;
+    }
+
+    .cluster-card {
+      background: var(--ds-surface) !important;
+      backdrop-filter: none !important;
+      border: 1px solid var(--ds-border) !important;
+      transition: all var(--ds-ease) !important;
+    }
+
+    .cluster-card:hover {
+      box-shadow: var(--ds-shadow) !important;
+      transform: translateY(-1px) !important;
+    }
+
+    .verdict-card {
+      background: var(--ds-surface) !important;
+      backdrop-filter: none !important;
+      border: 1px solid var(--ds-border) !important;
+    }
+
+    .verdict-winner {
+      font-family: 'Inter', sans-serif !important;
+      font-weight: 700 !important;
+      color: var(--ds-green) !important;
+      text-shadow: none !important;
+    }
+
+    .whatif-arrow {
+      color: var(--ds-text3) !important;
+    }
+
+    .divider {
+      background: var(--ds-border) !important;
+    }
+
+    h1,
+    h2,
+    h3 {
+      font-family: 'Inter', sans-serif !important;
+      font-weight: 600 !important;
+      color: var(--ds-text) !important;
+      letter-spacing: -0.3px !important;
+    }
+
+    /* ┌─────────────────────────────────────────────────────────────────────┐
+       │  THEME TOGGLE BUTTON                                               │
+       └─────────────────────────────────────────────────────────────────────┘ */
+    #ds-theme-btn {
+      position: fixed;
+      top: 14px;
+      right: 20px;
+      z-index: 9999;
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      background: rgba(255, 255, 255, 0.10);
+      color: #e2e8f0;
+      font-size: 16px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.22s ease;
+      backdrop-filter: blur(8px);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+    }
+
+    #ds-theme-btn:hover {
+      background: rgba(255, 255, 255, 0.2);
+      transform: rotate(20deg) scale(1.1);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+    }
+  </style>
+
+  <script>
+    /* Theme toggle — runs before body paint to avoid flash */
+    (function () {
+      var t = localStorage.getItem('ds-theme') || 'light';
+      document.documentElement.setAttribute('data-theme', t);
+    })();
+  </script>
+
+  <script>
+    /* Inject theme toggle button after DOM ready */
+    document.addEventListener('DOMContentLoaded', function () {
+      var btn = document.createElement('button');
+      btn.id = 'ds-theme-btn';
+      var isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+      btn.title = 'Toggle Theme';
+      btn.innerHTML = isDark ? '☀️' : '🌙';
+      btn.onclick = function () {
+        var d = document.documentElement;
+        var next = d.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        d.setAttribute('data-theme', next);
+        localStorage.setItem('ds-theme', next);
+        btn.innerHTML = next === 'dark' ? '☀️' : '🌙';
+      };
+      document.body.appendChild(btn);
+    });
+  </script>
+
+</head>
+
+<body>
+  <div id="app">
+    <!-- HEADER -->
+    <header>
+      <div class="logo">
+        <div class="logo-icon">🌍</div>
+        <div class="logo-text">AQI <span>INDIA</span></div>
+      </div>
+      <div class="header-right">
+        <div class="live-indicator">
+          <div class="live-dot"></div>LIVE DATA
+        </div>
+        <div class="header-time" id="header-clock">--:--:--</div>
+      </div>
+    </header>
+
+    <!-- NAV -->
+    <nav>
+      <div class="tab active" data-tab="home">🏠 Home</div>
+      <div class="tab" data-tab="map">🗺️ Live Map</div>
+      <div class="tab" data-tab="predict">🔮 Predict AQI</div>
+      <div class="tab" data-tab="compare">⚖️ City Compare</div>
+      <div class="tab" data-tab="clusters">🔬 Zone Clusters</div>
+      <div class="tab" data-tab="about">📊 About</div>
+    </nav>
+
+    <!-- CONTENT -->
+    <div id="content">
+
+      <!-- ═══════════════════════════════ TAB 0: HOME ═══════════════════════════════ -->
+      <div class="tab-pane active" id="pane-home">
+
+        <!-- HERO WRAPPER: gives position context for absolute overlays -->
+        <div class="hero-wrapper">
+          <spline-viewer url="https://prod.spline.design/7UK0MH12pbu7JULk/scene.splinecode"></spline-viewer>
+
+          <!-- Hero text overlay (centered on the 3D model) -->
+          <div id="home-hero-text">
+            <h1 class="hero-headline">
+              <span class="hw">AQI</span>
+              <span class="hw">INDIA</span>
+              <span class="hw hw-dash">—</span>
+              <span class="hw">BREATHE</span>
+              <span class="hw">SMARTER</span>
+            </h1>
+            <p class="hero-sub">Real-time air quality intelligence for 26 Indian cities — powered by ML models,
+              interactive maps, and predictive analytics.</p>
+            <div class="hero-ctas">
+              <button class="hero-btn hero-btn-primary"
+                onclick="document.querySelector('[data-tab=map]').click()">&#x1F5FA; Explore Live Map</button>
+              <button class="hero-btn hero-btn-outline"
+                onclick="document.querySelector('[data-tab=predict]').click()">&#x1F52E; Predict AQI</button>
+            </div>
+            <div class="scroll-indicator">
+              <span class="scroll-chevron">&#8964;</span>
+            </div>
+          </div>
+        </div>
+        <!-- END HERO WRAPPER -->
+
+        <!-- ═══ SECTION 2: WHAT IS AQI ═══ -->
+        <div class="lp-section aqi-explainer fade-section" id="sec-aqi">
+          <div class="lp-inner">
+            <div class="lp-label">AIR QUALITY INDEX</div>
+            <h2 class="lp-h2">WHAT IS AQI?</h2>
+            <p class="lp-body">AQI (Air Quality Index) is a scale used to communicate how polluted the air is and what
+              associated health effects might be a concern. Higher values indicate greater levels of air pollution and
+              greater health concern.</p>
+            <div class="aqi-scale-row">
+              <div class="aqi-pill" style="--pc:#00e57a;--pg:rgba(0,229,122,0.18)">
+                <span class="aqi-dot" style="background:#00e57a"></span>
+                <span class="aqi-range">0–50</span>
+                <span class="aqi-cat">Good</span>
+              </div>
+              <div class="aqi-pill" style="--pc:#c8e600;--pg:rgba(200,230,0,0.18)">
+                <span class="aqi-dot" style="background:#c8e600"></span>
+                <span class="aqi-range">51–100</span>
+                <span class="aqi-cat">Satisfactory</span>
+              </div>
+              <div class="aqi-pill" style="--pc:#ff9800;--pg:rgba(255,152,0,0.18)">
+                <span class="aqi-dot" style="background:#ff9800"></span>
+                <span class="aqi-range">101–200</span>
+                <span class="aqi-cat">Moderate</span>
+              </div>
+              <div class="aqi-pill" style="--pc:#f44336;--pg:rgba(244,67,54,0.18)">
+                <span class="aqi-dot" style="background:#f44336"></span>
+                <span class="aqi-range">201–300</span>
+                <span class="aqi-cat">Poor</span>
+              </div>
+              <div class="aqi-pill" style="--pc:#9c27b0;--pg:rgba(156,39,176,0.18)">
+                <span class="aqi-dot" style="background:#9c27b0"></span>
+                <span class="aqi-range">301–400</span>
+                <span class="aqi-cat">Very Poor</span>
+              </div>
+              <div class="aqi-pill" style="--pc:#5c2a0a;--pg:rgba(92,42,10,0.30)">
+                <span class="aqi-dot" style="background:#5c2a0a;border:1px solid #888"></span>
+                <span class="aqi-range">401–500</span>
+                <span class="aqi-cat">Severe</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ═══ SECTION 3: FEATURE CARDS ═══ -->
+        <div class="lp-section feat-section fade-section" id="sec-features">
+          <div class="lp-inner">
+            <div class="lp-label">CAPABILITIES</div>
+            <h2 class="lp-h2">WHAT CAN YOU DO HERE?</h2>
+            <div class="feat-grid">
+              <div class="feat-card">
+                <div class="feat-icon">🗺</div>
+                <div class="feat-title">Live AQI Map</div>
+                <div class="feat-desc">Explore real-time AQI bubbles across India on an interactive satellite/terrain
+                  map with timelapse playback.</div>
+              </div>
+              <div class="feat-card">
+                <div class="feat-icon">🔮</div>
+                <div class="feat-title">Predict AQI</div>
+                <div class="feat-desc">Input pollutant levels and get instant AQI predictions using our trained KNN and
+                  Linear Regression models.</div>
+              </div>
+              <div class="feat-card">
+                <div class="feat-icon">🏙</div>
+                <div class="feat-title">City Compare</div>
+                <div class="feat-desc">Compare air quality trends across multiple cities side-by-side with historical
+                  charts and analysis.</div>
+              </div>
+              <div class="feat-card">
+                <div class="feat-icon">🌐</div>
+                <div class="feat-title">Zone Clusters</div>
+                <div class="feat-desc">Discover how cities are grouped by pollution patterns using unsupervised ML
+                  clustering algorithms.</div>
+              </div>
+              <div class="feat-card">
+                <div class="feat-icon">📊</div>
+                <div class="feat-title">Feature Contributions</div>
+                <div class="feat-desc">Understand which pollutants drive AQI the most with visual SHAP-style feature
+                  breakdowns.</div>
+              </div>
+              <div class="feat-card">
+                <div class="feat-icon">🏥</div>
+                <div class="feat-title">Health Advisories</div>
+                <div class="feat-desc">Get personalized health recommendations based on the predicted AQI level for your
+                  selected city.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ═══ SECTION 4: HOW IT WORKS ═══ -->
+        <div class="lp-section how-section fade-section" id="sec-how">
+          <div class="lp-inner">
+            <div class="lp-label">PIPELINE</div>
+            <h2 class="lp-h2">HOW IT WORKS</h2>
+            <div class="timeline-row">
+              <div class="tl-connector"></div>
+              <div class="tl-step fade-step">
+                <div class="tl-num">①</div>
+                <div class="tl-title">Collect</div>
+                <div class="tl-desc">Raw pollutant data from 26 cities — PM2.5, PM10, NO₂, SO₂, CO, NH₃, O₃, Benzene
+                </div>
+              </div>
+              <div class="tl-step fade-step" style="animation-delay:.15s">
+                <div class="tl-num">②</div>
+                <div class="tl-title">Process</div>
+                <div class="tl-desc">Data cleaned, normalized, and feature-engineered for model consumption</div>
+              </div>
+              <div class="tl-step fade-step" style="animation-delay:.30s">
+                <div class="tl-num">③</div>
+                <div class="tl-title">Predict</div>
+                <div class="tl-desc">KNN &amp; Linear Regression models generate real-time AQI scores with high accuracy
+                </div>
+              </div>
+              <div class="tl-step fade-step" style="animation-delay:.45s">
+                <div class="tl-num">④</div>
+                <div class="tl-title">Visualize</div>
+                <div class="tl-desc">Results shown on interactive maps, analytics charts, and health advisories</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ═══ SECTION 5: STATS BANNER ═══ -->
+        <div class="lp-section stats-banner fade-section" id="sec-stats">
+          <div class="lp-inner">
+            <div class="stats-grid">
+              <div class="stat-block">
+                <div class="stat-count" data-target="26">0</div>
+                <div class="stat-ico">🏙</div>
+                <div class="stat-lbl">Cities Covered</div>
+              </div>
+              <div class="stat-block">
+                <div class="stat-count" data-target="29000" data-suffix="K">0</div>
+                <div class="stat-ico">📋</div>
+                <div class="stat-lbl">Data Rows</div>
+              </div>
+              <div class="stat-block">
+                <div class="stat-count" data-target="4">0</div>
+                <div class="stat-ico">🌍</div>
+                <div class="stat-lbl">AQI Zones</div>
+              </div>
+              <div class="stat-block">
+                <div class="stat-count" data-target="2" data-suffix=" Models">0</div>
+                <div class="stat-ico">🤖</div>
+                <div class="stat-lbl">ML Models</div>
+              </div>
+              <div class="stat-block">
+                <div class="stat-count" data-target="8">0</div>
+                <div class="stat-ico">⚗️</div>
+                <div class="stat-lbl">Pollutants Tracked</div>
+              </div>
+              <div class="stat-block">
+                <div class="stat-count" data-target="12">0</div>
+                <div class="stat-ico">📅</div>
+                <div class="stat-lbl">Months Coverage</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ═══ SECTION 6: POLLUTANTS ═══ -->
+        <div class="lp-section pollutants-section fade-section" id="sec-pollutants">
+          <div class="lp-inner">
+            <div class="lp-label">MONITORED PARAMETERS</div>
+            <h2 class="lp-h2">POLLUTANTS WE TRACK</h2>
+            <div class="pollutant-grid">
+              <div class="poll-card" style="--pg:#ff4d4d22;--pb:#ff4d4d">
+                <div class="poll-sym">PM<sub>2.5</sub></div>
+                <div class="poll-name">Fine Particles</div>
+                <div class="poll-note">Penetrate deep into lungs and bloodstream</div>
+              </div>
+              <div class="poll-card" style="--pg:#ff7a0022;--pb:#ff7a00">
+                <div class="poll-sym">PM<sub>10</sub></div>
+                <div class="poll-name">Coarse Particles</div>
+                <div class="poll-note">Irritate airways and reduce lung function</div>
+              </div>
+              <div class="poll-card" style="--pg:#ffd70022;--pb:#ffd700">
+                <div class="poll-sym">NO<sub>2</sub></div>
+                <div class="poll-name">Nitrogen Dioxide</div>
+                <div class="poll-note">Inflames airway lining, worsens asthma</div>
+              </div>
+              <div class="poll-card" style="--pg:#a0ff0022;--pb:#a0ff00">
+                <div class="poll-sym">SO<sub>2</sub></div>
+                <div class="poll-name">Sulfur Dioxide</div>
+                <div class="poll-note">Causes acid rain and respiratory issues</div>
+              </div>
+              <div class="poll-card" style="--pg:#00d4ff22;--pb:#00d4ff">
+                <div class="poll-sym">CO</div>
+                <div class="poll-name">Carbon Monoxide</div>
+                <div class="poll-note">Reduces oxygen delivery to organs</div>
+              </div>
+              <div class="poll-card" style="--pg:#00ff9922;--pb:#00ff99">
+                <div class="poll-sym">NH<sub>3</sub></div>
+                <div class="poll-name">Ammonia</div>
+                <div class="poll-note">Irritates eyes and respiratory tract</div>
+              </div>
+              <div class="poll-card" style="--pg:#bf00ff22;--pb:#bf00ff">
+                <div class="poll-sym">O<sub>3</sub></div>
+                <div class="poll-name">Ground Ozone</div>
+                <div class="poll-note">Damages lung tissue with prolonged exposure</div>
+              </div>
+              <div class="poll-card" style="--pg:#ff006622;--pb:#ff0066">
+                <div class="poll-sym">C<sub>6</sub>H<sub>6</sub></div>
+                <div class="poll-name">Benzene</div>
+                <div class="poll-note">Carcinogenic compound linked to leukemia</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ═══ SECTION 7: FOOTER ═══ -->
+        <footer class="lp-footer">
+          <div class="lp-inner footer-grid">
+            <div class="footer-brand">
+              <div class="footer-logo">🌍 AQI <span>INDIA</span></div>
+              <div class="footer-tag">Data-driven air quality intelligence for India</div>
+            </div>
+            <div class="footer-col">
+              <div class="footer-col-title">Quick Links</div>
+              <div class="footer-link" onclick="document.querySelector('[data-tab=map]').click()">🗺 Live Map</div>
+              <div class="footer-link" onclick="document.querySelector('[data-tab=predict]').click()">🔮 Predict AQI
+              </div>
+              <div class="footer-link" onclick="document.querySelector('[data-tab=compare]').click()">⚖️ City Compare
+              </div>
+              <div class="footer-link" onclick="document.querySelector('[data-tab=clusters]').click()">🔬 Zone Clusters
+              </div>
+              <div class="footer-link" onclick="document.querySelector('[data-tab=about]').click()">📊 About</div>
+            </div>
+            <div class="footer-col">
+              <div class="footer-col-title">Data Sources</div>
+              <div class="footer-link">CPCB (Central Pollution Control Board)</div>
+              <div class="footer-link">OpenAQ Open Dataset</div>
+              <div class="footer-link">India Government AQI Portal</div>
+            </div>
+            <div class="footer-col">
+              <div class="footer-col-title">Tech Stack</div>
+              <div class="footer-link">🐍 Python / Flask</div>
+              <div class="footer-link">🤖 Scikit-learn (KNN, LR)</div>
+              <div class="footer-link">🗺 Leaflet.js</div>
+              <div class="footer-link">🌍 Spline 3D</div>
+              <div class="footer-link">⚡ Vanilla JS / CSS</div>
+            </div>
+          </div>
+          <div class="footer-bottom">© 2024 AQI India · Built with ML &amp; ❤️</div>
+        </footer>
+
+        <!-- ═══ HOME SECTION STYLES ═══ -->
+        <style>
+          /* ── Fonts ── */
+          @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Inter:wght@300;400;500;600&display=swap');
+
+          /* ── Home pane: override ONLY when active so tabs work correctly ── */
+          #pane-home.active {
+            display: block !important;
+            /* override .tab-pane.active flex */
+            flex-direction: unset !important;
+            gap: 0 !important;
+            padding: 0 !important;
+            /* sections have their own padding */
+            background: #050d1a !important;
+            overflow-y: auto !important;
+            overflow-x: hidden !important;
+            height: 100% !important;
+            scroll-behavior: smooth;
+            position: relative;
+            color: #e2e8f0 !important;
+          }
+
+          /* Force dark space theme on ALL home children regardless of data-theme */
+          #pane-home * {
+            box-sizing: border-box;
+          }
+
+          #pane-home .lp-section,
+          #pane-home .stats-banner,
+          #pane-home .aqi-explainer,
+          #pane-home .feat-section,
+          #pane-home .how-section,
+          #pane-home .pollutants-section {
+            background: #050d1a !important;
+            color: #e2e8f0 !important;
+          }
+
+          #pane-home .lp-h2 {
+            color: #ffffff !important;
+          }
+
+          #pane-home .lp-label {
+            color: #00d4ff !important;
+          }
+
+          #pane-home .lp-body {
+            color: rgba(226, 232, 240, 0.7) !important;
+          }
+
+          #pane-home .feat-card {
+            background: rgba(255, 255, 255, 0.04) !important;
+            border-color: rgba(0, 212, 255, 0.12) !important;
+          }
+
+          #pane-home .feat-title {
+            color: #00d4ff !important;
+          }
+
+          #pane-home .feat-desc {
+            color: rgba(226, 232, 240, 0.65) !important;
+          }
+
+          #pane-home .tl-title {
+            color: #ffffff !important;
+          }
+
+          #pane-home .tl-desc {
+            color: rgba(226, 232, 240, 0.6) !important;
+          }
+
+          #pane-home .stat-count {
+            color: #00d4ff !important;
+          }
+
+          #pane-home .stat-lbl {
+            color: rgba(226, 232, 240, 0.55) !important;
+          }
+
+          #pane-home .poll-name {
+            color: rgba(226, 232, 240, 0.75) !important;
+          }
+
+          #pane-home .poll-sym {
+            color: #ffffff !important;
+          }
+
+          #pane-home .poll-note {
+            color: rgba(226, 232, 240, 0.5) !important;
+          }
+
+
+          /* ── Hero wrapper: the positioning context for all overlays ── */
+          .hero-wrapper {
+            position: relative;
+            width: 100%;
+            height: 100vh;
+            min-height: 520px;
+            overflow: hidden;
+            background: #050d1a;
+          }
+
+          /* Spline fills the wrapper completely */
+          .hero-wrapper spline-viewer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: block;
+          }
+
+          /* Dark gradient overlay on spline so text is readable */
+          .hero-wrapper::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(to bottom,
+                rgba(5, 13, 26, 0.35) 0%,
+                rgba(5, 13, 26, 0.15) 40%,
+                rgba(5, 13, 26, 0.55) 80%,
+                rgba(5, 13, 26, 0.9) 100%);
+            pointer-events: none;
+            z-index: 5;
+          }
+
+          /* ── Hero text overlay — inside hero-wrapper ── */
+          #home-hero-text {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            pointer-events: none;
+            z-index: 10;
+            padding: 0 32px;
+            text-align: center;
+          }
+
+          .hero-headline {
+            font-family: 'Orbitron', sans-serif;
+            font-size: clamp(28px, 5vw, 64px);
+            font-weight: 900;
+            color: #ffffff;
+            text-shadow: 0 0 40px rgba(0, 212, 255, 0.5);
+            letter-spacing: 4px;
+            margin: 0 0 16px;
+            line-height: 1.15;
+          }
+
+          .hw {
+            display: inline-block;
+            opacity: 0;
+            transform: translateY(20px);
+            animation: hw-in 0.6s cubic-bezier(.22, 1, .36, 1) forwards;
+          }
+
+          .hw:nth-child(1) {
+            animation-delay: .1s
+          }
+
+          .hw:nth-child(2) {
+            animation-delay: .25s
+          }
+
+          .hw:nth-child(3) {
+            animation-delay: .4s
+          }
+
+          .hw:nth-child(4) {
+            animation-delay: .55s
+          }
+
+          .hw:nth-child(5) {
+            animation-delay: .7s
+          }
+
+          .hw-dash {
+            color: #00d4ff;
+            margin: 0 12px;
+          }
+
+          @keyframes hw-in {
+            to {
+              opacity: 1;
+              transform: translateY(0);
+            }
+          }
+
+          .hero-sub {
+            font-family: 'Inter', sans-serif;
+            font-size: clamp(13px, 1.6vw, 17px);
+            color: rgba(226, 232, 240, 0.78);
+            max-width: 620px;
+            line-height: 1.7;
+            margin: 0 0 28px;
+            opacity: 0;
+            animation: hw-in 0.7s 0.9s cubic-bezier(.22, 1, .36, 1) forwards;
+          }
+
+          .hero-ctas {
+            display: flex;
+            gap: 14px;
+            flex-wrap: wrap;
+            justify-content: center;
+            pointer-events: all;
+            opacity: 0;
+            animation: hw-in 0.7s 1.1s cubic-bezier(.22, 1, .36, 1) forwards;
+          }
+
+          .hero-btn {
+            font-family: 'Inter', sans-serif;
+            font-weight: 600;
+            font-size: 14px;
+            padding: 12px 28px;
+            border-radius: 50px;
+            cursor: pointer;
+            transition: all 0.22s ease;
+            border: none;
+            letter-spacing: 0.3px;
+          }
+
+          .hero-btn-primary {
+            background: #00d4ff;
+            color: #050d1a;
+            box-shadow: 0 0 24px rgba(0, 212, 255, 0.5);
+          }
+
+          .hero-btn-primary:hover {
+            background: #00f0ff;
+            box-shadow: 0 0 40px rgba(0, 212, 255, 0.75);
+            transform: translateY(-2px);
+          }
+
+          .hero-btn-outline {
+            background: transparent;
+            color: #00d4ff;
+            border: 1.5px solid rgba(0, 212, 255, 0.6);
+            box-shadow: 0 0 14px rgba(0, 212, 255, 0.15);
+          }
+
+          .hero-btn-outline:hover {
+            background: rgba(0, 212, 255, 0.1);
+            border-color: #00d4ff;
+            box-shadow: 0 0 28px rgba(0, 212, 255, 0.35);
+            transform: translateY(-2px);
+          }
+
+          .scroll-indicator {
+            position: absolute;
+            bottom: 36px;
+            left: 50%;
+            transform: translateX(-50%);
+            pointer-events: none;
+          }
+
+          .scroll-chevron {
+            font-size: 28px;
+            color: rgba(0, 212, 255, 0.6);
+            animation: bounce-down 2s ease-in-out infinite;
+            display: block;
+          }
+
+          @keyframes bounce-down {
+
+            0%,
+            100% {
+              transform: translateY(0);
+              opacity: .6
+            }
+
+            50% {
+              transform: translateY(10px);
+              opacity: 1
+            }
+          }
+
+          /* ── Shared section styles ── */
+          .lp-section {
+            background: #050d1a;
+            padding: 80px 0;
+            border-top: 1px solid rgba(0, 212, 255, 0.07);
+          }
+
+          .lp-inner {
+            max-width: 1100px;
+            margin: 0 auto;
+            padding: 0 32px;
+          }
+
+          .lp-label {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 10px;
+            letter-spacing: 3px;
+            color: #00d4ff;
+            margin-bottom: 10px;
+            opacity: 0.75;
+          }
+
+          .lp-h2 {
+            font-family: 'Orbitron', sans-serif;
+            font-size: clamp(22px, 3.5vw, 38px);
+            font-weight: 700;
+            color: #ffffff;
+            margin: 0 0 12px;
+            letter-spacing: 2px;
+          }
+
+          .lp-body {
+            font-family: 'Inter', sans-serif;
+            font-size: 15px;
+            color: rgba(226, 232, 240, 0.7);
+            max-width: 680px;
+            line-height: 1.75;
+            margin: 0 0 40px;
+          }
+
+          /* ── Fade-in on scroll ── */
+          .fade-section {
+            opacity: 0;
+            transform: translateY(40px);
+            transition: opacity 0.7s ease, transform 0.7s ease;
+          }
+
+          .fade-section.visible {
+            opacity: 1;
+            transform: translateY(0);
+          }
+
+          /* ── AQI Scale ── */
+          .aqi-scale-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-top: 8px;
+          }
+
+          .aqi-pill {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: var(--pg);
+            border: 1px solid var(--pc);
+            border-radius: 40px;
+            padding: 9px 18px;
+            font-family: 'Inter', sans-serif;
+            opacity: 0;
+            transform: translateX(-20px);
+            transition: all 0.5s ease;
+          }
+
+          .aqi-pill.visible {
+            opacity: 1;
+            transform: translateX(0);
+          }
+
+          .aqi-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            flex-shrink: 0;
+          }
+
+          .aqi-range {
+            font-size: 12px;
+            color: rgba(226, 232, 240, 0.6);
+            font-weight: 500;
+          }
+
+          .aqi-cat {
+            font-size: 13px;
+            color: #e2e8f0;
+            font-weight: 600;
+          }
+
+          /* ── Feature Cards ── */
+          .feat-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 20px;
+            margin-top: 36px;
+          }
+
+          @media(max-width:768px) {
+            .feat-grid {
+              grid-template-columns: 1fr 1fr;
+            }
+          }
+
+          @media(max-width:480px) {
+            .feat-grid {
+              grid-template-columns: 1fr;
+            }
+          }
+
+          .feat-card {
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid rgba(0, 212, 255, 0.12);
+            border-radius: 16px;
+            padding: 28px 24px;
+            transition: all 0.25s ease;
+            cursor: default;
+          }
+
+          .feat-card:hover {
+            transform: translateY(-6px);
+            border-color: rgba(0, 212, 255, 0.5);
+            box-shadow: 0 8px 32px rgba(0, 212, 255, 0.18), 0 0 0 1px rgba(0, 212, 255, 0.15);
+            background: rgba(0, 212, 255, 0.05);
+          }
+
+          .feat-icon {
+            font-size: 30px;
+            margin-bottom: 12px;
+          }
+
+          .feat-title {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 13px;
+            font-weight: 700;
+            color: #00d4ff;
+            letter-spacing: 1px;
+            margin-bottom: 8px;
+          }
+
+          .feat-desc {
+            font-family: 'Inter', sans-serif;
+            font-size: 13px;
+            color: rgba(226, 232, 240, 0.65);
+            line-height: 1.65;
+          }
+
+          /* ── Timeline ── */
+          .timeline-row {
+            display: flex;
+            gap: 0;
+            margin-top: 48px;
+            position: relative;
+            align-items: flex-start;
+          }
+
+          .tl-connector {
+            position: absolute;
+            top: 28px;
+            left: 12%;
+            width: 76%;
+            height: 2px;
+            background: linear-gradient(90deg, #00d4ff, rgba(0, 212, 255, 0.15));
+            z-index: 0;
+          }
+
+          .tl-step {
+            flex: 1;
+            text-align: center;
+            position: relative;
+            z-index: 1;
+            padding: 0 12px;
+            opacity: 0;
+            transform: translateY(24px);
+            transition: all 0.55s ease;
+          }
+
+          .tl-step.visible {
+            opacity: 1;
+            transform: translateY(0);
+          }
+
+          .tl-num {
+            width: 56px;
+            height: 56px;
+            border-radius: 50%;
+            background: rgba(0, 212, 255, 0.12);
+            border: 2px solid #00d4ff;
+            box-shadow: 0 0 20px rgba(0, 212, 255, 0.35);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: 'Orbitron', sans-serif;
+            font-size: 20px;
+            color: #00d4ff;
+            margin: 0 auto 16px;
+          }
+
+          .tl-title {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 14px;
+            font-weight: 700;
+            color: #ffffff;
+            letter-spacing: 1.5px;
+            margin-bottom: 8px;
+          }
+
+          .tl-desc {
+            font-family: 'Inter', sans-serif;
+            font-size: 12px;
+            color: rgba(226, 232, 240, 0.6);
+            line-height: 1.6;
+          }
+
+          @media(max-width:640px) {
+            .timeline-row {
+              flex-direction: column;
+              gap: 32px;
+            }
+
+            .tl-connector {
+              display: none;
+            }
+          }
+
+          /* ── Stats Banner ── */
+          .stats-banner {
+            background: linear-gradient(135deg, #050d1a 0%, #081828 50%, #050d1a 100%);
+            border-top: 1px solid rgba(0, 212, 255, 0.15);
+            border-bottom: 1px solid rgba(0, 212, 255, 0.15);
+          }
+
+          .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(6, 1fr);
+            gap: 8px;
+            text-align: center;
+          }
+
+          @media(max-width:900px) {
+            .stats-grid {
+              grid-template-columns: repeat(3, 1fr);
+            }
+          }
+
+          @media(max-width:480px) {
+            .stats-grid {
+              grid-template-columns: repeat(2, 1fr);
+            }
+          }
+
+          .stat-block {
+            padding: 24px 8px;
+          }
+
+          .stat-count {
+            font-family: 'Orbitron', sans-serif;
+            font-size: clamp(28px, 3vw, 42px);
+            font-weight: 900;
+            color: #00d4ff;
+            text-shadow: 0 0 20px rgba(0, 212, 255, 0.5);
+            line-height: 1;
+            margin-bottom: 6px;
+          }
+
+          .stat-ico {
+            font-size: 20px;
+            margin-bottom: 4px;
+          }
+
+          .stat-lbl {
+            font-family: 'Inter', sans-serif;
+            font-size: 11px;
+            color: rgba(226, 232, 240, 0.55);
+            letter-spacing: 0.5px;
+            font-weight: 500;
+            text-transform: uppercase;
+          }
+
+          /* ── Pollutants ── */
+          .pollutant-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 16px;
+            margin-top: 40px;
+          }
+
+          @media(max-width:768px) {
+            .pollutant-grid {
+              grid-template-columns: repeat(2, 1fr);
+            }
+          }
+
+          .poll-card {
+            background: var(--pg);
+            border: 1px solid var(--pb);
+            border-radius: 14px;
+            padding: 22px 18px;
+            text-align: center;
+            transition: transform 0.22s ease, box-shadow 0.22s ease;
+          }
+
+          .poll-card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 8px 28px var(--pg);
+          }
+
+          .poll-sym {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 22px;
+            font-weight: 900;
+            color: #ffffff;
+            margin-bottom: 6px;
+          }
+
+          .poll-name {
+            font-family: 'Inter', sans-serif;
+            font-size: 11px;
+            font-weight: 600;
+            color: rgba(226, 232, 240, 0.75);
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
+            margin-bottom: 8px;
+          }
+
+          .poll-note {
+            font-family: 'Inter', sans-serif;
+            font-size: 11px;
+            color: rgba(226, 232, 240, 0.5);
+            line-height: 1.55;
+          }
+
+          /* ── Footer ── */
+          .lp-footer {
+            background: #030810;
+            border-top: 1px solid rgba(0, 212, 255, 0.25);
+            box-shadow: 0 -1px 0 rgba(0, 212, 255, 0.06);
+            padding: 56px 0 0;
+            font-family: 'Inter', sans-serif;
+          }
+
+          .footer-grid {
+            display: grid;
+            grid-template-columns: 2fr 1fr 1fr 1fr;
+            gap: 32px;
+            padding-bottom: 48px;
+          }
+
+          @media(max-width:768px) {
+            .footer-grid {
+              grid-template-columns: 1fr 1fr;
+            }
+          }
+
+          .footer-logo {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 18px;
+            font-weight: 700;
+            color: #ffffff;
+            margin-bottom: 10px;
+          }
+
+          .footer-logo span {
+            color: #00d4ff;
+          }
+
+          .footer-tag {
+            font-size: 13px;
+            color: rgba(226, 232, 240, 0.5);
+            line-height: 1.6;
+            max-width: 220px;
+          }
+
+          .footer-col-title {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 10px;
+            letter-spacing: 2px;
+            color: #00d4ff;
+            margin-bottom: 16px;
+            opacity: 0.8;
+          }
+
+          .footer-link {
+            font-size: 13px;
+            color: rgba(226, 232, 240, 0.55);
+            margin-bottom: 10px;
+            cursor: pointer;
+            transition: color 0.18s ease;
+          }
+
+          .footer-link:hover {
+            color: #00d4ff;
+          }
+
+          .footer-bottom {
+            border-top: 1px solid rgba(255, 255, 255, 0.06);
+            padding: 18px 32px;
+            text-align: center;
+            font-size: 12px;
+            color: rgba(226, 232, 240, 0.35);
+            max-width: 1100px;
+            margin: 0 auto;
+          }
+        </style>
+
+        <!-- ═══ HOME SECTION SCRIPTS ═══ -->
+        <script>
+          (function () {
+            /* ── Scroll-reveal ── */
+            var io = new IntersectionObserver(function (entries) {
+              entries.forEach(function (e) {
+                if (e.isIntersecting) {
+                  e.target.classList.add('visible');
+                  /* AQI pills stagger */
+                  if (e.target.id === 'sec-aqi') {
+                    var pills = e.target.querySelectorAll('.aqi-pill');
+                    pills.forEach(function (p, i) { setTimeout(function () { p.classList.add('visible'); }, i * 90); });
+                  }
+                  /* Timeline steps stagger */
+                  if (e.target.id === 'sec-how') {
+                    e.target.querySelectorAll('.tl-step').forEach(function (s, i) {
+                      setTimeout(function () { s.classList.add('visible'); }, i * 150);
+                    });
+                  }
+                  /* Stats counter */
+                  if (e.target.id === 'sec-stats') {
+                    e.target.querySelectorAll('.stat-count').forEach(function (el) {
+                      var target = parseInt(el.dataset.target, 10);
+                      var suffix = el.dataset.suffix || '';
+                      var display = target >= 1000 ? Math.round(target / 1000) + 'K' : target;
+                      var step = Math.ceil(target / 40);
+                      var cur = 0;
+                      var timer = setInterval(function () {
+                        cur = Math.min(cur + step, target);
+                        var d = cur >= 1000 ? Math.round(cur / 1000) + 'K' : cur;
+                        el.textContent = d + suffix;
+                        if (cur >= target) clearInterval(timer);
+                      }, 40);
+                    });
+                  }
+                  io.unobserve(e.target);
+                }
+              });
+            }, { threshold: 0.18 });
+
+            document.querySelectorAll('.fade-section').forEach(function (s) { io.observe(s); });
+          })();
+        </script>
+
+      </div><!-- /.tab-pane#pane-home -->
+
+      <!-- ═══════════════════════════════ TAB 1: LIVE MAP ═══════════════════════════════ -->
+      <div class="tab-pane" id="pane-map">
+        <div id="map-sidebar">
+          <div style="font-size:15px;font-weight:700;letter-spacing:1px;color:var(--accent);margin-bottom:4px;">NATIONAL
+            OVERVIEW</div>
+          <div class="map-stat-card">
+            <div class="map-stat-label">National Avg AQI</div>
+            <div class="map-stat-value" id="nat-avg">—</div>
+          </div>
+          <div class="map-stat-card">
+            <div class="map-stat-label">Most Polluted</div>
+            <div id="most-polluted-val" class="map-stat-value" style="font-size:14px;">—</div>
+            <div id="most-polluted-city" class="map-stat-city">—</div>
+          </div>
+          <div class="map-stat-card">
+            <div class="map-stat-label">Cleanest City</div>
+            <div id="cleanest-val" class="map-stat-value" style="font-size:14px;color:var(--good);">—</div>
+            <div id="cleanest-city" class="map-stat-city">—</div>
+          </div>
+          <div class="map-stat-card">
+            <div class="map-stat-label">Severe Zones</div>
+            <div class="map-stat-value" id="severe-count" style="color:var(--severe);">—</div>
+          </div>
+          <div id="month-slider-wrap">
+            <div id="month-display">Month: January</div>
+            <input type="range" id="month-slider" min="1" max="12" value="1" style="width:100%;" />
+            <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--muted);margin-top:4px;">
+              <span>JAN</span><span>JUN</span><span>DEC</span>
+            </div>
+            <button class="btn btn-primary" id="play-timelapse"
+              style="width:100%;margin-top:8px;font-size:13px;padding:8px;">▶ Play Timelapse</button>
+          </div>
+          <!-- MAP LAYER TOGGLE -->
+          <div style="background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:12px;">
+            <div
+              style="font-size:10px;text-transform:uppercase;letter-spacing:1px;color:var(--muted);margin-bottom:8px;">
+              MAP LAYER</div>
+            <div style="display:flex;gap:4px;">
+              <button id="layer-dark" class="btn-layer active-layer" onclick="setMapMode('dark')">🌑 Dark</button>
+              <button id="layer-terrain" class="btn-layer" onclick="setMapMode('terrain')">🏔️ Terrain</button>
+              <button id="layer-sat" class="btn-layer" onclick="setMapMode('satellite')">🛰️ Sat</button>
+            </div>
+          </div>
+          <div class="aqi-legend">
+            <div class="legend-title">AQI SCALE</div>
+            <div class="legend-item">
+              <div class="legend-dot" style="background:var(--good);"></div>Good (0–50)
+            </div>
+            <div class="legend-item">
+              <div class="legend-dot" style="background:var(--sat);"></div>Satisfactory (51–100)
+            </div>
+            <div class="legend-item">
+              <div class="legend-dot" style="background:var(--mod);"></div>Moderate (101–200)
+            </div>
+            <div class="legend-item">
+              <div class="legend-dot" style="background:var(--poor);"></div>Poor (201–300)
+            </div>
+            <div class="legend-item">
+              <div class="legend-dot" style="background:var(--vpoor);"></div>Very Poor (301–400)
+            </div>
+            <div class="legend-item">
+              <div class="legend-dot" style="background:var(--severe);"></div>Severe (401+)
+            </div>
+          </div>
+        </div>
+        <div id="map-container">
+          <div id="map"></div>
+        </div>
+      </div>
+
+      <!-- ═══════════════════════════════ TAB 2: PREDICT ═══════════════════════════════ -->
+      <div class="tab-pane" id="pane-predict">
+        <div class="grid2" style="flex:1;align-items:start;">
+          <!-- LEFT: Input form -->
+          <div class="flex-col">
+            <div class="card">
+              <div class="card-title">Pollutant Inputs</div>
+              <div id="pred-city-row" style="margin-bottom:14px;">
+                <label style="font-size:12px;color:var(--muted);display:block;margin-bottom:6px;">CITY</label>
+                <select id="pred-city"></select>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;">
+                <div>
+                  <label style="font-size:12px;color:var(--muted);">MONTH</label>
+                  <select id="pred-month">
+                    <option value="1">January</option>
+                    <option value="2">February</option>
+                    <option value="3">March</option>
+                    <option value="4">April</option>
+                    <option value="5">May</option>
+                    <option value="6">June</option>
+                    <option value="7">July</option>
+                    <option value="8">August</option>
+                    <option value="9">September</option>
+                    <option value="10">October</option>
+                    <option value="11">November</option>
+                    <option value="12">December</option>
+                  </select>
+                </div>
+                <div>
+                  <label style="font-size:12px;color:var(--muted);">YEAR</label>
+                  <select id="pred-year">
+                    <option value="2024">2024</option>
+                    <option value="2023">2023</option>
+                    <option value="2022">2022</option>
+                    <option value="2021">2021</option>
+                    <option value="2020">2020</option>
+                  </select>
+                </div>
+              </div>
+              <div id="pollutant-sliders"></div>
+              <button class="btn btn-primary" id="predict-btn" style="width:100%;margin-top:16px;">Predict AQI
+                →</button>
+            </div>
+
+            <!-- What-if simulator -->
+            <div class="card">
+              <div class="card-title">What-If Simulator</div>
+              <p style="font-size:13px;color:var(--muted);margin-bottom:12px;">Adjust environmental multipliers to see
+                AQI impact</p>
+              <div class="slider-wrap">
+                <div class="slider-label"><span>💨 Wind Speed Factor</span><span class="val" id="wind-val">1.0×</span>
+                </div>
+                <input type="range" id="wind-slider" min="0.2" max="3.0" step="0.1" value="1.0" />
+              </div>
+              <div class="slider-wrap">
+                <div class="slider-label"><span>🚗 Traffic Density Factor</span><span class="val"
+                    id="traffic-val">1.0×</span></div>
+                <input type="range" id="traffic-slider" min="0.2" max="3.0" step="0.1" value="1.0" />
+              </div>
+              <div class="slider-wrap">
+                <div class="slider-label"><span>🏭 PM2.5 Emission Factor</span><span class="val"
+                    id="pm25f-val">1.0×</span></div>
+                <input type="range" id="pm25f-slider" min="0.2" max="3.0" step="0.1" value="1.0" />
+              </div>
+              <div class="whatif-cards" id="whatif-result" style="display:none;">
+                <div class="whatif-aqi-card">
+                  <div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;">Original
+                    AQI</div>
+                  <div class="whatif-val" id="wi-orig">—</div>
+                  <div id="wi-orig-cat" style="font-size:12px;margin-top:4px;">—</div>
+                </div>
+                <div class="whatif-arrow">→</div>
+                <div class="whatif-aqi-card">
+                  <div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;">Modified
+                    AQI</div>
+                  <div class="whatif-val" id="wi-mod">—</div>
+                  <div id="wi-mod-cat" style="font-size:12px;margin-top:4px;">—</div>
+                </div>
+              </div>
+              <div id="wi-interp" style="font-size:13px;color:var(--muted);margin-top:10px;text-align:center;"></div>
+            </div>
+          </div>
+
+          <!-- RIGHT: Results -->
+          <div class="flex-col" id="pred-results">
+            <!-- Gauge -->
+            <div class="card" style="text-align:center;">
+              <div class="card-title">AQI PREDICTION</div>
+              <svg id="gauge-svg" width="260" height="145" viewBox="0 0 260 145">
+                <defs>
+                  <linearGradient id="gauge-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" style="stop-color:#00e400" />
+                    <stop offset="33%" style="stop-color:#ffff00" />
+                    <stop offset="66%" style="stop-color:#ff7e00" />
+                    <stop offset="100%" style="stop-color:#8f3f97" />
+                  </linearGradient>
+                </defs>
+                <!-- Background arc -->
+                <path d="M 20 130 A 110 110 0 0 1 240 130" fill="none" stroke="#1e2d4a" stroke-width="18"
+                  stroke-linecap="round" />
+                <!-- Gradient arc -->
+                <path d="M 20 130 A 110 110 0 0 1 240 130" fill="none" stroke="url(#gauge-grad)" stroke-width="18"
+                  stroke-linecap="round" opacity="0.35" />
+                <!-- Needle -->
+                <g id="gauge-needle" transform="rotate(-90 130 130)">
+                  <line x1="130" y1="130" x2="130" y2="35" stroke="white" stroke-width="2.5" stroke-linecap="round" />
+                  <circle cx="130" cy="130" r="6" fill="white" />
+                </g>
+                <text id="gauge-val-text" x="130" y="118" text-anchor="middle" fill="white" font-family="'DM Mono'"
+                  font-size="28" font-weight="500">—</text>
+                <text id="gauge-cat-text" x="130" y="140" text-anchor="middle" fill="#64748b" font-family="'Rajdhani'"
+                  font-size="13" font-weight="600">ENTER VALUES</text>
+                <text x="20" y="145" fill="#64748b" font-size="11" font-family="'DM Mono'">0</text>
+                <text x="220" y="145" fill="#64748b" font-size="11" font-family="'DM Mono'">500</text>
+              </svg>
+            </div>
+            <!-- Model cards -->
+            <div class="grid2">
+              <div class="card" style="text-align:center;">
+                <div class="card-title">KNN MODEL</div>
+                <div class="stat-value" id="knn-pred-val">—</div>
+                <div class="stat-label">Prediction</div>
+              </div>
+              <div class="card" style="text-align:center;">
+                <div class="card-title">LINEAR REGRESSION</div>
+                <div class="stat-value" id="lr-pred-val">—</div>
+                <div class="stat-label">Prediction</div>
+              </div>
+            </div>
+            <!-- Feature contributions -->
+            <div class="card">
+              <div class="card-title">Feature Contributions</div>
+              <div id="contrib-bars"></div>
+            </div>
+            <!-- Health advisory -->
+            <div class="card" id="health-adv-card">
+              <div class="card-title">Health Advisory</div>
+              <div id="adv-desc" style="font-size:14px;color:var(--muted);margin-bottom:10px;"></div>
+              <div class="adv-grid" id="adv-grid"></div>
+            </div>
+            <!-- WHO comparison -->
+            <div class="card">
+              <div class="card-title">WHO Limit Comparison</div>
+              <div id="who-bars"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ═══════════════════════════════ TAB 3: COMPARE ═══════════════════════════════ -->
+      <div class="tab-pane" id="pane-compare">
+        <div class="grid2">
+          <div class="card" style="display:flex;align-items:center;gap:16px;">
+            <span style="font-size:22px;color:var(--accent);">🔵</span>
+            <div style="flex:1;">
+              <div class="card-title">CITY A</div>
+              <select id="compare-a"></select>
+            </div>
+          </div>
+          <div class="card" style="display:flex;align-items:center;gap:16px;">
+            <span style="font-size:22px;color:#f97316;">🟠</span>
+            <div style="flex:1;">
+              <div class="card-title">CITY B</div>
+              <select id="compare-b"></select>
+            </div>
+          </div>
+        </div>
+        <div id="compare-stats" style="display:none;">
+          <div class="grid3" id="compare-stat-cards"></div>
+          <div class="card">
+            <div class="card-title">12-Month AQI Trend</div>
+            <canvas id="compare-chart" height="80"></canvas>
+          </div>
+          <div class="card">
+            <div class="card-title">Month-by-Month Comparison</div>
+            <div style="overflow-x:auto;">
+              <table id="compare-table">
+                <thead>
+                  <tr>
+                    <th>Month</th>
+                    <th>City A AQI</th>
+                    <th>City B AQI</th>
+                    <th>Difference</th>
+                  </tr>
+                </thead>
+                <tbody id="compare-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="verdict-card" id="verdict-card"></div>
+        </div>
+        <div style="text-align:center;margin-top:12px;">
+          <button class="btn btn-primary" id="compare-btn">Compare Cities →</button>
+        </div>
+      </div>
+
+      <!-- ═══════════════════════════════ TAB 4: CLUSTERS ═══════════════════════════════ -->
+      <div class="tab-pane" id="pane-clusters">
+        <div class="grid4" id="cluster-zone-cards"></div>
+        <div class="grid2">
+          <div class="card">
+            <div class="card-title">K-Means Elbow Curve</div>
+            <canvas id="elbow-chart" height="100"></canvas>
+          </div>
+          <div class="card">
+            <div class="card-title">Feature F-Scores (SelectKBest)</div>
+            <canvas id="fscore-chart" height="100"></canvas>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">t-SNE Scatter — 800 Samples (2D Projection)</div>
+          <canvas id="tsne-canvas" width="900" height="340"></canvas>
+        </div>
+      </div>
+
+      <!-- ═══════════════════════════════ TAB 5: ABOUT ═══════════════════════════════ -->
+      <div class="tab-pane" id="pane-about">
+        <div class="card">
+          <div class="card-title">ML Pipeline Flowchart</div>
+          <div class="pipeline">
+            <div class="pipe-box">📦 Dataset</div>
+            <div class="pipe-arrow">→</div>
+            <div class="pipe-box highlight">🔧 Preprocess</div>
+            <div class="pipe-arrow">→</div>
+            <div class="pipe-box">🎯 Feature Select</div>
+            <div class="pipe-arrow">→</div>
+            <div class="pipe-box highlight">🤖 Models</div>
+            <div class="pipe-arrow">→</div>
+            <div class="pipe-box">🔗 API</div>
+            <div class="pipe-arrow">→</div>
+            <div class="pipe-box highlight">📊 Dashboard</div>
+          </div>
+        </div>
+        <div class="grid4" id="about-metrics"></div>
+        <div class="grid2">
+          <div class="card">
+            <div class="card-title">Tech Stack</div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:4px;">
+              <div class="chip" style="justify-content:center;">🐍 Python 3.11</div>
+              <div class="chip" style="justify-content:center;">🌶 Flask 3.0</div>
+              <div class="chip" style="justify-content:center;">🧠 scikit-learn</div>
+              <div class="chip" style="justify-content:center;">🐼 pandas</div>
+              <div class="chip" style="justify-content:center;">🗺 Leaflet.js</div>
+              <div class="chip" style="justify-content:center;">📈 Chart.js 4</div>
+              <div class="chip" style="justify-content:center;">⚡ SSE Streaming</div>
+              <div class="chip" style="justify-content:center;">🎨 Vanilla CSS</div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-title">ML Techniques</div>
+            <table>
+              <thead>
+                <tr>
+                  <th>Technique</th>
+                  <th>Usage</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Linear Regression</td>
+                  <td>Baseline AQI prediction</td>
+                </tr>
+                <tr>
+                  <td>Ridge / Lasso</td>
+                  <td>Regularization comparison</td>
+                </tr>
+                <tr>
+                  <td>KNN Regressor</td>
+                  <td>Best prediction model</td>
+                </tr>
+                <tr>
+                  <td>SelectKBest</td>
+                  <td>Feature selection (k=8)</td>
+                </tr>
+                <tr>
+                  <td>K-Means (k=4)</td>
+                  <td>Zone clustering</td>
+                </tr>
+                <tr>
+                  <td>t-SNE</td>
+                  <td>2D cluster visualization</td>
+                </tr>
+                <tr>
+                  <td>5-Fold CV</td>
+                  <td>Model validation</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+
+        <div class="card">
+          <div class="card-title">🔁 Retrain Models</div>
+          <p style="font-size:13px;color:var(--muted);margin-bottom:16px;">Re-runs the full training pipeline on the
+            server. Loads all CSV files from your dataset folder and retrains the models. This streams live progress via SSE. Takes 5–15 minutes depending on your hardware.</p>
+          <button class="btn btn-danger" id="retrain-btn">🔁 Start Retraining</button>
+          <div id="retrain-progress" style="display:none;margin-top:16px;">
+            <div class="progress-bar-wrap">
+              <div class="progress-bar" id="retrain-pbar" style="width:0%"></div>
+            </div>
+            <div id="retrain-pct" style="font-family:var(--mono);font-size:13px;color:var(--accent);margin:6px 0;">0%
+            </div>
+            <div id="retrain-steps" class="retrain-steps"></div>
+          </div>
+        </div>
+      </div>
+
+    </div><!-- /#content -->
+  </div><!-- /#app -->
+
+  <script>
+    /* ════════════════════════════════════════
+       CONFIG
+    ════════════════════════════════════════ */
+    const CFG = {
+      MONTHS: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+      MONTH_NAMES: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+      AQI_BREAKS: [50, 100, 200, 300, 400, 500],
+      AQI_CATS: ['Good', 'Satisfactory', 'Moderate', 'Poor', 'Very Poor', 'Severe'],
+      AQI_COLORS: ['#00e400', '#9cff04', '#ffff00', '#ff7e00', '#ff0000', '#8f3f97'],
+      POLLUTANTS: [
+        { key: 'pm25', label: 'PM2.5 (μg/m³)', min: 5, max: 250, def: 60, step: 1 },
+        { key: 'pm10', label: 'PM10 (μg/m³)', min: 10, max: 400, def: 100, step: 1 },
+        { key: 'no2', label: 'NO₂ (μg/m³)', min: 2, max: 120, def: 40, step: 1 },
+        { key: 'so2', label: 'SO₂ (μg/m³)', min: 1, max: 80, def: 20, step: 1 },
+        { key: 'co', label: 'CO (mg/m³)', min: 0.1, max: 10, def: 1.0, step: 0.1 },
+        { key: 'nh3', label: 'NH₃ (μg/m³)', min: 1, max: 50, def: 15, step: 1 },
+        { key: 'o3', label: 'O₃ (μg/m³)', min: 10, max: 120, def: 40, step: 1 },
+        { key: 'benzene', label: 'Benzene (μg/m³)', min: 0.1, max: 15, def: 2, step: 0.1 },
+      ],
+      CITIES_15: ['Delhi', 'Mumbai', 'Kolkata', 'Chennai', 'Bangalore', 'Hyderabad', 'Ahmedabad', 'Pune', 'Jaipur', 'Lucknow', 'Kanpur', 'Surat', 'Nagpur', 'Patna', 'Bhopal'],
+      TILE_URL: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+      TILE_ATTR: '©OpenStreetMap ©CARTO',
+      TILE_SAT_URL: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      TILE_SAT_ATTR: 'Tiles &copy; Esri &mdash; Source: Esri, i-cubed, USDA, USGS, AEX, GeoEye, Aerogrid, IGN, IGP, UPR-EGP',
+      TILE_SAT_LABELS_URL: 'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+      TILE_TERRAIN_URL: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
+      TILE_TERRAIN_ATTR: 'Map data: &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, <a href="http://viewfinderpanoramas.org">SRTM</a> | Map style: &copy; <a href="https://opentopomap.org">OpenTopoMap</a> (<a href="https://creativecommons.org/licenses/by-sa/3.0/">CC-BY-SA</a>)'
+    };
+
+    /* ════════════════════════════════════════
+       STATE
+    ════════════════════════════════════════ */
+    const S = {
+      cityStats: null,
+      modelResults: null,
+      clusterData: null,
+      map: null,
+      tileLayer: null,
+      tileLabels: null,
+      mapMode: 'dark',
+      mapMarkers: {},
+      compareChart: null,
+      elbowChart: null,
+      fscoreChart: null,
+      currentMonth: 1,
+      timelapse: null,
+      lastPred: null,
+      leClasses: {},
+    };
+
+    /* ════════════════════════════════════════
+       UTILS
+    ════════════════════════════════════════ */
+    function aqiColor(v) {
+      v = parseFloat(v) || 0;
+      if (v <= 50) return '#00e400';
+      if (v <= 100) return '#9cff04';
+      if (v <= 200) return '#ffff00';
+      if (v <= 300) return '#ff7e00';
+      if (v <= 400) return '#ff0000';
+      return '#8f3f97';
+    }
+    function aqiCat(v) {
+      v = parseFloat(v) || 0;
+      if (v <= 50) return 'Good';
+      if (v <= 100) return 'Satisfactory';
+      if (v <= 200) return 'Moderate';
+      if (v <= 300) return 'Poor';
+      if (v <= 400) return 'Very Poor';
+      return 'Severe';
+    }
+    function fmt(v, d = 1) { return typeof v === 'number' ? v.toFixed(d) : v; }
+    function mono(v, d = 1) { return `<span style="font-family:var(--mono)">${fmt(v, d)}</span>`; }
+
+    /* ════════════════════════════════════════
+       CLOCK
+    ════════════════════════════════════════ */
+    function startClock() {
+      setInterval(() => {
+        const now = new Date();
+        document.getElementById('header-clock').textContent = now.toLocaleTimeString('en-IN');
+      }, 1000);
+    }
+
+    /* ════════════════════════════════════════
+       NAVIGATION
+    ════════════════════════════════════════ */
+    function initNav() {
+      document.querySelectorAll('.tab').forEach(t => {
+        t.addEventListener('click', () => {
+          document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
+          document.querySelectorAll('.tab-pane').forEach(x => x.classList.remove('active'));
+          t.classList.add('active');
+          const id = 'pane-' + t.dataset.tab;
+          document.getElementById(id).classList.add('active');
+          if (t.dataset.tab === 'map' && S.map) setTimeout(() => S.map.invalidateSize(), 200);
+          if (t.dataset.tab === 'clusters' && S.clusterData) renderTsne();
+        });
+      });
+    }
+
+    /* ════════════════════════════════════════
+       API CALLS
+    ════════════════════════════════════════ */
+    async function fetchCityStats() {
+      try {
+        const r = await fetch('/api/city-stats');
+        if (!r.ok) throw new Error('Not trained');
+        S.cityStats = await r.json();
+        if (S.cityStats.error) throw new Error(S.cityStats.error);
+        return S.cityStats;
+      } catch (e) { console.warn('city-stats:', e.message); return null; }
+    }
+    async function fetchModelResults() {
+      try {
+        const r = await fetch('/api/model-results');
+        if (!r.ok) throw new Error('Not trained');
+        S.modelResults = await r.json();
+        return S.modelResults;
+      } catch (e) { console.warn('model-results:', e.message); return null; }
+    }
+    async function fetchClusterData() {
+      try {
+        const r = await fetch('/api/cluster-data');
+        if (!r.ok) throw new Error('Not trained');
+        S.clusterData = await r.json();
+        return S.clusterData;
+      } catch (e) { console.warn('cluster-data:', e.message); return null; }
+    }
+    async function postPredict(payload) {
+      const r = await fetch('/api/predict', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      return r.json();
+    }
+    async function fetchWhatIf(city, pm25f, windf, trafficf) {
+      const r = await fetch(`/api/whatif?base_city=${encodeURIComponent(city)}&pm25_factor=${pm25f}&wind_factor=${windf}&traffic_factor=${trafficf}`);
+      return r.json();
+    }
+
+    /* ════════════════════════════════════════
+       MAP
+    ════════════════════════════════════════ */
+    function initMap() {
+      S.map = L.map('map', { zoomControl: true, attributionControl: true }).setView([20.5, 78.9], 5);
+      S.tileLayer = L.tileLayer(CFG.TILE_URL, { attribution: CFG.TILE_ATTR, subdomains: 'abcd', maxZoom: 19 }).addTo(S.map);
+    }
+
+    function initMapLayerToggle() { /* wired via setMapMode() global */ }
+
+    function setMapMode(mode) {
+      S.mapMode = mode;
+      // Remove all current layers
+      if (S.tileLayer) S.tileLayer.remove();
+      if (S.tileLabels) { S.tileLabels.remove(); S.tileLabels = null; }
+
+      // Apply new layers
+      if (mode === 'dark') {
+        S.tileLayer = L.tileLayer(CFG.TILE_URL, { attribution: CFG.TILE_ATTR, subdomains: 'abcd', maxZoom: 19 }).addTo(S.map);
+      } else if (mode === 'terrain') {
+        S.tileLayer = L.tileLayer(CFG.TILE_TERRAIN_URL, { attribution: CFG.TILE_TERRAIN_ATTR, subdomains: 'abc', maxZoom: 17, opacity: 0.95 }).addTo(S.map);
+      } else if (mode === 'satellite') {
+        S.tileLayer = L.tileLayer(CFG.TILE_SAT_URL, { attribution: CFG.TILE_SAT_ATTR, maxZoom: 19 }).addTo(S.map);
+        // Add labels overlay on top (Google Earth hybrid style)
+        S.tileLabels = L.tileLayer(CFG.TILE_SAT_LABELS_URL, { maxZoom: 19, opacity: 0.9 }).addTo(S.map);
+      }
+
+      // Update button states
+      ['layer-dark', 'layer-terrain', 'layer-sat'].forEach(id => {
+        document.getElementById(id).classList.remove('active-layer');
+      });
+      const map = { dark: 'layer-dark', terrain: 'layer-terrain', satellite: 'layer-sat' };
+      document.getElementById(map[mode]).classList.add('active-layer');
+    }
+
+    function markerRadius(aqi) {
+      return Math.max(8, Math.min(28, 8 + aqi / 20));
+    }
+    function pulseSpeed(aqi) {
+      return aqi > 300 ? '1s' : aqi > 150 ? '1.8s' : '3s';
+    }
+
+    function renderMapMarkers(month) {
+      if (!S.cityStats) return;
+      // Clear existing
+      Object.values(S.mapMarkers).forEach(m => { if (m.pulse) m.pulse.remove(); m.circle.remove(); });
+      S.mapMarkers = {};
+
+      const monthIdx = month - 1;
+      let totalAqi = 0, count = 0, maxAqi = 0, maxCity = '', minAqi = 9999, minCity = '', severeCount = 0;
+
+      Object.entries(S.cityStats).forEach(([city, info]) => {
+        const aqi = info.monthly_aqi[monthIdx] || info.annual_avg_aqi;
+        const color = aqiColor(aqi);
+        const r = markerRadius(aqi);
+        totalAqi += aqi; count++;
+        if (aqi > maxAqi) { maxAqi = aqi; maxCity = city; }
+        if (aqi < minAqi) { minAqi = aqi; minCity = city; }
+        if (aqi > 300) severeCount++;
+
+        // Pulsing ring (divIcon)
+        const speed = pulseSpeed(aqi);
+        const pulseIcon = L.divIcon({
+          className: '',
+          html: `<div style="width:${r * 2.5}px;height:${r * 2.5}px;border-radius:50%;background:${color};opacity:.25;animation:pulse-ring ${speed} ease infinite;"></div>`,
+          iconSize: [r * 2.5, r * 2.5], iconAnchor: [r * 1.25, r * 1.25]
+        });
+        const pulseMarker = L.marker([info.lat, info.lng], { icon: pulseIcon, interactive: false, zIndexOffset: -100 }).addTo(S.map);
+
+        // Main circle
+        const circle = L.circleMarker([info.lat, info.lng], {
+          radius: r, color: color, fillColor: color, fillOpacity: .85, weight: 2,
+        }).addTo(S.map);
+
+        // Tooltip
+        circle.bindTooltip(`<b style="font-family:'Rajdhani';font-size:14px;">${city}</b><br><span style="font-family:'DM Mono';color:${color};">${aqi.toFixed(1)}</span> — ${aqiCat(aqi)}`, { className: '', direction: 'top' });
+
+        // Popup with mini trend
+        const trendData = info.monthly_aqi.map((v, i) => ({ m: CFG.MONTHS[i], v: v.toFixed(1), c: aqiColor(v) }));
+        const trendBars = trendData.map(d => `<div style="display:flex;align-items:center;gap:4px;font-size:10px;"><span style="width:24px;color:var(--muted);">${d.m}</span><div style="height:6px;width:${Math.round(d.v / 5)}px;background:${d.c};border-radius:2px;max-width:60px;"></div><span style="font-family:'DM Mono';color:${d.c};">${d.v}</span></div>`).join('');
+        const popHtml = `
+      <div style="min-width:200px;background:#0d1425;padding:14px;border-radius:10px;border:1px solid #1e2d4a;">
+        <div style="font-family:'Rajdhani';font-size:17px;font-weight:700;">${city}</div>
+        <div style="font-family:'DM Mono';font-size:26px;color:${color};margin:6px 0;">${aqi.toFixed(1)}</div>
+        <div style="font-size:12px;color:${color};margin-bottom:10px;">${aqiCat(aqi)}</div>
+        <div style="font-size:11px;color:#64748b;margin-bottom:4px;">Top pollutant: <b style="color:#e2e8f0;">${info.top_pollutant}</b></div>
+        <div style="font-size:11px;color:#64748b;margin-bottom:8px;">Annual avg: <span style="font-family:'DM Mono';">${info.annual_avg_aqi}</span></div>
+        <div style="font-size:10px;color:#64748b;text-transform:uppercase;letter-spacing:1px;margin-bottom:6px;">12-Month Trend</div>
+        ${trendBars}
+      </div>`;
+        circle.bindPopup(L.popup({ className: 'dark-popup', maxWidth: 240 }).setContent(popHtml));
+
+        S.mapMarkers[city] = { circle, pulse: pulseMarker };
+      });
+
+      // Update sidebar
+      if (count > 0) {
+        document.getElementById('nat-avg').textContent = (totalAqi / count).toFixed(1);
+        document.getElementById('most-polluted-val').textContent = maxAqi.toFixed(1);
+        document.getElementById('most-polluted-city').textContent = maxCity;
+        document.getElementById('cleanest-val').textContent = minAqi.toFixed(1);
+        document.getElementById('cleanest-city').textContent = minCity;
+        document.getElementById('severe-count').textContent = severeCount;
+      }
+    }
+
+    function initMapControls() {
+      const slider = document.getElementById('month-slider');
+      slider.addEventListener('input', () => {
+        const m = parseInt(slider.value);
+        S.currentMonth = m;
+        document.getElementById('month-display').textContent = 'Month: ' + CFG.MONTH_NAMES[m - 1];
+        renderMapMarkers(m);
+      });
+      document.getElementById('play-timelapse').addEventListener('click', () => {
+        if (S.timelapse) { clearInterval(S.timelapse); S.timelapse = null; document.getElementById('play-timelapse').textContent = '▶ Play Timelapse'; return; }
+        document.getElementById('play-timelapse').textContent = '⏹ Stop';
+        let m = 1;
+        S.timelapse = setInterval(() => {
+          slider.value = m;
+          slider.dispatchEvent(new Event('input'));
+          m = m % 12 + 1;
+        }, 900);
+      });
+    }
+
+    /* ════════════════════════════════════════
+       PREDICT TAB
+    ════════════════════════════════════════ */
+    function initPredictForm() {
+
+      // Build pollutant sliders
+      const wrap = document.getElementById('pollutant-sliders');
+      CFG.POLLUTANTS.forEach(p => {
+        wrap.innerHTML += `
+      <div class="slider-wrap">
+        <div class="slider-label">
+          <span>${p.label}</span>
+          <span class="val" id="sv-${p.key}">${p.def}</span>
+        </div>
+        <input type="range" id="sl-${p.key}" min="${p.min}" max="${p.max}" step="${p.step}" value="${p.def}"
+          oninput="this.previousElementSibling && document.getElementById('sv-${p.key}').textContent=parseFloat(this.value).toFixed(this.step<1?1:0); updateSliderColor('${p.key}',this.value)"/>
+      </div>`;
+      });
+
+      document.getElementById('predict-btn').addEventListener('click', runPrediction);
+
+      // What-if sliders
+      ['wind', 'traffic', 'pm25f'].forEach(k => {
+        document.getElementById(k + '-slider').addEventListener('input', function () {
+          document.getElementById(k + '-val').textContent = parseFloat(this.value).toFixed(1) + '×';
+          debounceWhatif();
+        });
+      });
+    }
+
+    function updateSliderColor(key, val) {
+      const el = document.getElementById('sv-' + key);
+      if (!el) return;
+      // Simple color based on relative value
+      const p = CFG.POLLUTANTS.find(x => x.key === key);
+      if (!p) return;
+      const ratio = (val - p.min) / (p.max - p.min);
+      el.style.color = ratio < 0.33 ? '#00e400' : ratio < 0.66 ? '#ffff00' : '#ff0000';
+    }
+
+    let whatifTimer = null;
+    function debounceWhatif() {
+      clearTimeout(whatifTimer);
+      whatifTimer = setTimeout(runWhatIf, 400);
+    }
+
+    async function runWhatIf() {
+      const city = document.getElementById('pred-city').value;
+      const pf = parseFloat(document.getElementById('pm25f-slider').value);
+      const wf = parseFloat(document.getElementById('wind-slider').value);
+      const tf = parseFloat(document.getElementById('traffic-slider').value);
+      try {
+        const d = await fetchWhatIf(city, pf, wf, tf);
+        if (d.error) return;
+        document.getElementById('whatif-result').style.display = 'grid';
+        const orig_col = aqiColor(d.original_aqi);
+        const mod_col = aqiColor(d.modified_aqi);
+        document.getElementById('wi-orig').textContent = d.original_aqi.toFixed(1);
+        document.getElementById('wi-orig').style.color = orig_col;
+        document.getElementById('wi-orig-cat').textContent = d.original_cat;
+        document.getElementById('wi-orig-cat').style.color = orig_col;
+        document.getElementById('wi-mod').textContent = d.modified_aqi.toFixed(1);
+        document.getElementById('wi-mod').style.color = mod_col;
+        document.getElementById('wi-mod-cat').textContent = d.modified_cat;
+        document.getElementById('wi-mod-cat').style.color = mod_col;
+        const pct = d.pct_change;
+        document.getElementById('wi-interp').innerHTML = `${pct >= 0 ? '▲' : '▼'} ${Math.abs(pct)}% — ${d.interpretation}`;
+        document.getElementById('wi-interp').style.color = pct >= 0 ? '#ff7e00' : '#00e400';
+      } catch (e) { console.warn(e); }
+    }
+
+    async function runPrediction() {
+      const btn = document.getElementById('predict-btn');
+      btn.textContent = 'Predicting…'; btn.disabled = true;
+      try {
+        const city = document.getElementById('pred-city').value;
+        const month = parseInt(document.getElementById('pred-month').value);
+        const year = parseInt(document.getElementById('pred-year').value);
+        const cityEnc = S.leClasses[city] || 0;
+        const is_winter = ([11, 12, 1, 2].includes(month)) ? 1 : 0;
+        const is_monsoon = ([6, 7, 8, 9].includes(month)) ? 1 : 0;
+
+        const payload = {
+          pm25: parseFloat(document.getElementById('sl-pm25').value),
+          pm10: parseFloat(document.getElementById('sl-pm10').value),
+          no2: parseFloat(document.getElementById('sl-no2').value),
+          so2: parseFloat(document.getElementById('sl-so2').value),
+          co: parseFloat(document.getElementById('sl-co').value),
+          nh3: parseFloat(document.getElementById('sl-nh3').value),
+          o3: parseFloat(document.getElementById('sl-o3').value),
+          benzene: parseFloat(document.getElementById('sl-benzene').value),
+          month, year, is_winter, is_monsoon, city_enc: cityEnc
+        };
+
+        const d = await postPredict(payload);
+        if (d.error) { alert('Error: ' + d.error); return; }
+        S.lastPred = d;
+        renderPredictionResults(d);
+        // Also trigger what-if
+        runWhatIf();
+      } catch (e) { alert('Failed: ' + e.message); }
+      finally { btn.textContent = 'Predict AQI →'; btn.disabled = false; }
+    }
+
+    function renderPredictionResults(d) {
+      const knnAqi = d.knn_prediction;
+      const color = aqiColor(knnAqi);
+
+      // Update gauge
+      animateGauge(knnAqi, color, d.aqi_category);
+
+      // Model cards
+      document.getElementById('knn-pred-val').textContent = knnAqi.toFixed(1);
+      document.getElementById('knn-pred-val').style.color = color;
+      document.getElementById('lr-pred-val').textContent = d.lr_prediction.toFixed(1);
+      document.getElementById('lr-pred-val').style.color = aqiColor(d.lr_prediction);
+
+      // Contribution bars
+      const cb = document.getElementById('contrib-bars');
+      cb.innerHTML = '';
+      d.contributions.slice(0, 8).forEach(c => {
+        cb.innerHTML += `
+      <div class="contrib-bar-wrap">
+        <div class="contrib-bar-label"><span>${c.feature}</span><span style="font-family:var(--mono)">${c.pct}%</span></div>
+        <div class="contrib-bar-bg"><div class="contrib-bar" style="width:${c.pct}%"></div></div>
+      </div>`;
+      });
+
+      // Health advisory
+      const adv = d.health_advisory;
+      const desc = d.category_desc;
+      document.getElementById('adv-desc').textContent = desc;
+      document.getElementById('adv-desc').style.color = color;
+      const advItems = [
+        { key: 'outdoor', icon: '🏃', label: 'Outdoor Activity' },
+        { key: 'children', icon: '👶', label: 'Safe for Children' },
+        { key: 'elderly', icon: '👴', label: 'Safe for Elderly' },
+        { key: 'mask', icon: '😷', label: 'Wear Mask' },
+      ];
+      const ag = document.getElementById('adv-grid');
+      ag.innerHTML = '';
+      advItems.forEach(a => {
+        const ok = adv[a.key];
+        const isMask = a.key === 'mask';
+        // For mask: true means required (bad), false means not needed (good)
+        const safe = isMask ? !ok : ok;
+        ag.innerHTML += `
+      <div class="adv-item">
+        <span class="adv-icon">${a.icon}</span>
+        <div>
+          <div style="font-size:12px;color:var(--muted)">${a.label}</div>
+          <div style="color:${safe ? 'var(--good)' : 'var(--vpoor)'};font-size:13px;font-weight:600">${safe ? '&#10003; Yes' : '&#10007; No'}</div>
+        </div>
+      </div>`;
+      });
+
+      // WHO comparison
+      const wb = document.getElementById('who-bars');
+      wb.innerHTML = '';
+      d.who_comparison.forEach(w => {
+        const pct = Math.min(w.ratio * 50, 100);
+        const bar_color = w.exceeds ? '#ff7e00' : '#00e400';
+        wb.innerHTML += `
+      <div class="who-bar-wrap">
+        <div class="who-bar-label">
+          <span>${w.pollutant}</span>
+          <span style="font-family:var(--mono);color:${bar_color}">${w.actual} / limit ${w.limit} (${w.ratio}×)</span>
+        </div>
+        <div class="who-bar-bg"><div class="who-bar" style="width:${pct}%;background:${bar_color}"></div></div>
+      </div>`;
+      });
+    }
+
+    function animateGauge(aqi, color, cat) {
+      const MAX_AQI = 500;
+      const angle = -90 + Math.min(aqi / MAX_AQI, 1) * 180;
+      const needle = document.getElementById('gauge-needle');
+      const valText = document.getElementById('gauge-val-text');
+      const catText = document.getElementById('gauge-cat-text');
+
+      // Overshoot easing animation
+      let start = null;
+      const startAngle = -90;
+      const endAngle = angle;
+      const duration = 1500;
+      const overshoot = 12;
+
+      function ease(t) {
+        // Custom overshoot easing
+        if (t < 0.7) return t / 0.7 * 1.0;
+        if (t < 0.85) return 1.0 + (t - 0.7) / 0.15 * overshoot / 180 * Math.PI;
+        return 1.0 + (1 - t) / 0.15 * overshoot / 180 * Math.PI;
+      }
+      function step(ts) {
+        if (!start) start = ts;
+        const t = Math.min((ts - start) / duration, 1);
+        const progress = ease(t);
+        const cur = startAngle + (endAngle - startAngle) * Math.min(progress, 1);
+        needle.setAttribute('transform', `rotate(${cur} 130 130)`);
+        if (t < 1) requestAnimationFrame(step);
+        else {
+          needle.setAttribute('transform', `rotate(${endAngle} 130 130)`);
+        }
+      }
+      requestAnimationFrame(step);
+
+      // Animate number
+      let numStart = null; const numDur = 1500;
+      function numStep(ts) {
+        if (!numStart) numStart = ts;
+        const t = Math.min((ts - numStart) / numDur, 1);
+        valText.textContent = Math.round(aqi * t).toString();
+        valText.setAttribute('fill', color);
+        if (t < 1) requestAnimationFrame(numStep);
+        else valText.textContent = aqi.toFixed(1);
+      }
+      requestAnimationFrame(numStep);
+
+      catText.textContent = cat;
+      catText.setAttribute('fill', color);
+    }
+  </script>
+
+  <script>
+    /* ════════════════════════════════════════
+       COMPARE TAB
+    ════════════════════════════════════════ */
+    function initCompareTab() {
+      const cities = CFG.CITIES_15;
+      ['compare-a', 'compare-b'].forEach((id, i) => {
+        const sel = document.getElementById(id);
+        cities.forEach((c, j) => {
+          const o = document.createElement('option');
+          o.value = c; o.textContent = c;
+          if (i === 0 && j === 0) o.selected = true;
+          if (i === 1 && j === 1) o.selected = true;
+          sel.appendChild(o);
+        });
+      });
+      document.getElementById('compare-btn').addEventListener('click', runCompare);
+    }
+
+    async function runCompare() {
+      if (!S.cityStats) return;
+      const cityA = document.getElementById('compare-a').value;
+      const cityB = document.getElementById('compare-b').value;
+      const a = S.cityStats[cityA];
+      const b = S.cityStats[cityB];
+      if (!a || !b) return;
+
+      document.getElementById('compare-stats').style.display = 'block';
+
+      // Stat cards
+      const worseA = CFG.MONTH_NAMES[a.worst_month - 1];
+      const worseB = CFG.MONTH_NAMES[b.worst_month - 1];
+      const sc = document.getElementById('compare-stat-cards');
+      sc.innerHTML = `
+    <div class="card" style="text-align:center;">
+      <div class="card-title">Annual Avg AQI</div>
+      <div style="display:flex;gap:16px;justify-content:center;align-items:center;">
+        <span style="font-family:var(--mono);font-size:24px;color:${aqiColor(a.annual_avg_aqi)}">${a.annual_avg_aqi}</span>
+        <span style="color:var(--muted)">vs</span>
+        <span style="font-family:var(--mono);font-size:24px;color:${aqiColor(b.annual_avg_aqi)}">${b.annual_avg_aqi}</span>
+      </div>
+      <div style="font-size:12px;color:var(--muted);margin-top:6px;">${cityA} vs ${cityB}</div>
+    </div>
+    <div class="card" style="text-align:center;">
+      <div class="card-title">Worst Month</div>
+      <div><span style="color:var(--accent)">${worseA}</span> <span style="color:var(--muted)">vs</span> <span style="color:#f97316">${worseB}</span></div>
+    </div>
+    <div class="card" style="text-align:center;">
+      <div class="card-title">Top Pollutant</div>
+      <div><span style="color:var(--accent)">${a.top_pollutant}</span> <span style="color:var(--muted)">vs</span> <span style="color:#f97316">${b.top_pollutant}</span></div>
+    </div>`;
+
+      // Dual line chart
+      if (S.compareChart) S.compareChart.destroy();
+      const ctx = document.getElementById('compare-chart').getContext('2d');
+      S.compareChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: CFG.MONTHS,
+          datasets: [
+            { label: cityA, data: a.monthly_aqi, borderColor: '#3b82f6', backgroundColor: 'rgba(59,130,246,.1)', fill: true, tension: .4, borderWidth: 2.5, pointRadius: 4, pointBackgroundColor: '#3b82f6' },
+            { label: cityB, data: b.monthly_aqi, borderColor: '#f97316', backgroundColor: 'rgba(249,115,22,.1)', fill: true, tension: .4, borderWidth: 2.5, pointRadius: 4, pointBackgroundColor: '#f97316' },
+          ]
+        },
+        options: {
+          responsive: true,
+          plugins: { legend: { labels: { color: '#e2e8f0', font: { family: 'Rajdhani', size: 13 } } } },
+          scales: {
+            x: { ticks: { color: '#64748b' }, grid: { color: 'rgba(30,45,74,.5)' } },
+            y: { ticks: { color: '#64748b' }, grid: { color: 'rgba(30,45,74,.5)' }, min: 0 }
+          }
+        }
+      });
+
+      // Table
+      const tbody = document.getElementById('compare-tbody');
+      tbody.innerHTML = '';
+      for (let i = 0; i < 12; i++) {
+        const av = a.monthly_aqi[i] || 0;
+        const bv = b.monthly_aqi[i] || 0;
+        const diff = (av - bv).toFixed(1);
+        const diffColor = parseFloat(diff) > 0 ? '#ff7e00' : '#00e400';
+        tbody.innerHTML += `
+      <tr>
+        <td style="color:var(--text);font-family:var(--font)">${CFG.MONTH_NAMES[i]}</td>
+        <td><span style="color:${aqiColor(av)}">${av.toFixed(1)}</span></td>
+        <td><span style="color:${aqiColor(bv)}">${bv.toFixed(1)}</span></td>
+        <td><span style="color:${diffColor}">${parseFloat(diff) > 0 ? '+' : ''}${diff}</span></td>
+      </tr>`;
+      }
+
+      // Verdict
+      const cleanerCity = a.annual_avg_aqi < b.annual_avg_aqi ? cityA : cityB;
+      const dirtyCity = cleanerCity === cityA ? cityB : cityA;
+      const pctDiff = Math.abs(((a.annual_avg_aqi - b.annual_avg_aqi) / b.annual_avg_aqi) * 100).toFixed(1);
+      const cleanerIdx = cleanerCity === cityA ? 0 : 1;
+      const cleanerData = cleanerCity === cityA ? a : b;
+      const bestMonths = [cleanerData.best_month - 1, (cleanerData.best_month % 12)].map(i => CFG.MONTH_NAMES[i > 11 ? 0 : i]).join(', ');
+      document.getElementById('verdict-card').innerHTML = `
+    <div style="font-size:12px;text-transform:uppercase;letter-spacing:1.5px;color:var(--muted);">Cleaner City</div>
+    <div class="verdict-winner">${cleanerCity}</div>
+    <div style="font-size:14px;color:var(--muted);">${pctDiff}% lower annual AQI than ${dirtyCity}</div>
+    <div style="font-size:13px;margin-top:8px;">Best visit months: <span style="color:var(--good)">${bestMonths}</span></div>`;
+    }
+
+    /* ════════════════════════════════════════
+       CLUSTERS TAB
+    ════════════════════════════════════════ */
+    function renderClusters() {
+      if (!S.clusterData) return;
+      const profiles = S.clusterData.profiles;
+      const el = document.getElementById('cluster-zone-cards');
+      el.innerHTML = '';
+      Object.entries(profiles).forEach(([id, p]) => {
+        const chipsHtml = p.cities.slice(0, 6).map(c => `<span class="chip" style="background:rgba(0,0,0,.2);border-color:${p.color}33;color:${p.color}">${c}</span>`).join('');
+        el.innerHTML += `
+      <div class="cluster-card" style="border-left:4px solid ${p.color};position:relative;">
+        <div style="font-size:11px;text-transform:uppercase;letter-spacing:1.5px;color:${p.color};margin-bottom:6px;">${p.name}</div>
+        <div style="font-family:var(--mono);font-size:28px;color:${p.color};">${p.mean_aqi}</div>
+        <div style="font-size:11px;color:var(--muted);margin-bottom:10px;">± ${p.std_aqi} AQI</div>
+        <div style="margin-bottom:10px;">${chipsHtml}</div>
+        <div style="font-size:11px;color:var(--muted);">PM2.5: <span style="font-family:var(--mono);color:var(--text)">${p.pm25_mean}</span> | NO₂: <span style="font-family:var(--mono);color:var(--text)">${p.no2_mean}</span></div>
+        <div style="font-size:11px;color:var(--muted);">SO₂: <span style="font-family:var(--mono);color:var(--text)">${p.so2_mean}</span> | CO: <span style="font-family:var(--mono);color:var(--text)">${p.co_mean}</span></div>
+      </div>`;
+      });
+
+      renderElbow();
+      renderFscores();
+    }
+
+    function renderElbow() {
+      if (!S.clusterData || !S.clusterData.elbow) return;
+      const ctx = document.getElementById('elbow-chart').getContext('2d');
+      if (S.elbowChart) S.elbowChart.destroy();
+      const data = S.clusterData.elbow;
+      S.elbowChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: data.map(d => d.k),
+          datasets: [{
+            label: 'Inertia',
+            data: data.map(d => d.inertia),
+            borderColor: '#3b82f6', backgroundColor: 'rgba(59,130,246,.1)',
+            fill: true, tension: .4, borderWidth: 2.5, pointRadius: 5, pointBackgroundColor: data.map(d => d.k === 4 ? '#f97316' : '#3b82f6'), pointRadius: data.map(d => d.k === 4 ? 8 : 4)
+          }]
+        },
+        options: {
+          responsive: true,
+          plugins: {
+            legend: { display: false },
+            annotation: { annotations: { line1: { type: 'line', x: 4, borderColor: '#f97316', borderWidth: 2, borderDash: [5, 5], label: { content: 'k=4', display: true, color: '#f97316' } } } }
+          },
+          scales: {
+            x: { title: { display: true, text: 'k clusters', color: '#64748b' }, ticks: { color: '#64748b' }, grid: { color: 'rgba(30,45,74,.5)' } },
+            y: { title: { display: true, text: 'Inertia', color: '#64748b' }, ticks: { color: '#64748b' }, grid: { color: 'rgba(30,45,74,.5)' } }
+          }
+        }
+      });
+    }
+
+    function renderFscores() {
+      if (!S.clusterData || !S.clusterData.feature_scores) return;
+      const scores = S.clusterData.feature_scores;
+      const sorted = Object.entries(scores).sort((a, b) => b[1] - a[1]).slice(0, 10);
+      const ctx = document.getElementById('fscore-chart').getContext('2d');
+      if (S.fscoreChart) S.fscoreChart.destroy();
+      const top3 = sorted.slice(0, 3).map(x => x[0]);
+      S.fscoreChart = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: sorted.map(x => x[0]),
+          datasets: [{
+            label: 'F-Score',
+            data: sorted.map(x => x[1].toFixed(2)),
+            backgroundColor: sorted.map(x => top3.includes(x[0]) ? 'rgba(59,130,246,.8)' : 'rgba(30,45,74,.8)'),
+            borderColor: sorted.map(x => top3.includes(x[0]) ? '#3b82f6' : '#1e2d4a'),
+            borderWidth: 1, borderRadius: 4
+          }]
+        },
+        options: {
+          indexAxis: 'y', responsive: true,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { ticks: { color: '#64748b' }, grid: { color: 'rgba(30,45,74,.5)' } },
+            y: { ticks: { color: '#e2e8f0' }, grid: { display: false } }
+          }
+        }
+      });
+    }
+
+    function renderTsne() {
+      if (!S.clusterData || !S.clusterData.tsne) return;
+      const points = S.clusterData.tsne;
+      const canvas = document.getElementById('tsne-canvas');
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width, H = canvas.height;
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = '#080d1a';
+      ctx.fillRect(0, 0, W, H);
+
+      const xs = points.map(p => p.x), ys = points.map(p => p.y);
+      const minX = Math.min(...xs), maxX = Math.max(...xs);
+      const minY = Math.min(...ys), maxY = Math.max(...ys);
+      const pad = 30;
+      function mapX(x) { return pad + (x - minX) / (maxX - minX) * (W - 2 * pad); }
+      function mapY(y) { return pad + (y - minY) / (maxY - minY) * (H - 2 * pad); }
+
+      const colors = ['#00e400', '#ffff00', '#ff7e00', '#8f3f97'];
+      points.forEach(p => {
+        const cx = mapX(p.x), cy = mapY(p.y);
+        ctx.beginPath();
+        ctx.arc(cx, cy, 4, 0, 2 * Math.PI);
+        ctx.fillStyle = colors[p.cluster] + 'cc';
+        ctx.fill();
+      });
+
+      // Legend
+      const labels = ['Clean', 'Moderate', 'Polluted', 'Critical'];
+      labels.forEach((l, i) => {
+        ctx.fillStyle = colors[i];
+        ctx.beginPath(); ctx.arc(20 + i * 110, H - 12, 5, 0, 2 * Math.PI); ctx.fill();
+        ctx.fillStyle = '#e2e8f0'; ctx.font = '12px Rajdhani';
+        ctx.fillText(l, 30 + i * 110, H - 8);
+      });
+    }
+
+    /* ════════════════════════════════════════
+       ABOUT TAB
+    ════════════════════════════════════════ */
+    function renderAboutMetrics() {
+      const el = document.getElementById('about-metrics');
+      el.innerHTML = `
+    <div class="card" style="text-align:center;">
+      <div class="card-title">KNN RMSE</div>
+      <div class="stat-value" id="knn-rmse-val" style="color:var(--accent)">—</div>
+      <div class="stat-label">Root Mean Square Error</div>
+    </div>
+    <div class="card" style="text-align:center;">
+      <div class="card-title">KNN R²</div>
+      <div class="stat-value" id="knn-r2-val" style="color:var(--good)">—</div>
+      <div class="stat-label">Coefficient of Determination</div>
+    </div>
+    <div class="card" style="text-align:center;">
+      <div class="card-title">LR RMSE</div>
+      <div class="stat-value" id="lr-rmse-val" style="color:var(--accent)">—</div>
+      <div class="stat-label">Linear Regression</div>
+    </div>
+    <div class="card" style="text-align:center;">
+      <div class="card-title">5-FOLD CV</div>
+      <div class="stat-value" id="cv-val" style="color:var(--sat)">—</div>
+      <div class="stat-label">Cross-Validation RMSE</div>
+    </div>`;
+
+      if (S.modelResults) {
+        const mr = S.modelResults;
+        const ts = mr.training_summary;
+        if (ts) {
+          if (ts.knn) document.getElementById('knn-rmse-val').textContent = ts.knn.rmse;
+          if (ts.knn) document.getElementById('knn-r2-val').textContent = ts.knn.r2;
+          if (ts.linear_regression) {
+            document.getElementById('lr-rmse-val').textContent = ts.linear_regression.rmse;
+            document.getElementById('cv-val').textContent = ts.linear_regression.cv_mean + '±' + ts.linear_regression.cv_std;
+          }
+        }
+      }
+    }
+
+    function initRetrainBtn() {
+      document.getElementById('retrain-btn').addEventListener('click', async () => {
+        const btn = document.getElementById('retrain-btn');
+        btn.disabled = true; btn.textContent = '⏳ Retraining…';
+        const prog = document.getElementById('retrain-progress');
+        prog.style.display = 'block';
+        const stepsEl = document.getElementById('retrain-steps');
+        stepsEl.innerHTML = '';
+        document.getElementById('retrain-pbar').style.width = '0%';
+        document.getElementById('retrain-pct').textContent = '0%';
+
+        const stepNames = [
+          'Generate dataset', 'Parse dates & seasonality', 'Feature selection',
+          'Train/test split', 'Linear Regression', 'Regularization sweep',
+          'KNN GridSearchCV', 'K-Means clustering', 't-SNE projection',
+          'City stats', 'Save summary'
+        ];
+        const stepEls = [];
+        stepNames.forEach((s, i) => {
+          const div = document.createElement('div');
+          div.className = 'retrain-step';
+          div.innerHTML = `<span class="step-icon">⏸</span><span>${i + 1}. ${s}</span>`;
+          stepsEl.appendChild(div);
+          stepEls.push(div);
+        });
+
+        try {
+          const resp = await fetch('/api/retrain', { method: 'POST' });
+          const reader = resp.body.getReader();
+          const dec = new TextDecoder();
+          let buf = '';
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buf += dec.decode(value);
+            const lines = buf.split('\n');
+            buf = lines.pop();
+            lines.forEach(line => {
+              if (line.startsWith('data:')) {
+                try {
+                  const ev = JSON.parse(line.slice(5));
+                  const step = ev.step;
+                  if (ev.pct !== null && ev.pct !== undefined) {
+                    document.getElementById('retrain-pbar').style.width = ev.pct + '%';
+                    document.getElementById('retrain-pct').textContent = ev.pct + '%';
+                  }
+                  if (step > 0 && step <= 11) {
+                    stepEls.forEach((el, i) => {
+                      if (i < step - 1) { el.classList.remove('active'); el.classList.add('done'); el.querySelector('.step-icon').textContent = '✓'; }
+                      else if (i === step - 1) { el.classList.add('active'); el.querySelector('.step-icon').textContent = '⚡'; }
+                    });
+                  }
+                  if (ev.done) {
+                    stepEls.forEach(el => { el.classList.remove('active'); el.classList.add('done'); el.querySelector('.step-icon').textContent = ev.error ? '✗' : '✓'; });
+                    btn.disabled = false;
+                    btn.textContent = ev.error ? '🔁 Retry Retrain' : '✅ Retrained! Run Again';
+                    // Reload data
+                    if (!ev.error) setTimeout(() => loadAllData(), 1000);
+                  }
+                } catch (e) { }
+              }
+            });
+          }
+        } catch (e) {
+          btn.disabled = false; btn.textContent = '🔁 Start Retraining';
+          alert('Retrain connection failed: ' + e.message);
+        }
+      });
+    }
+
+
+
+    /* ════════════════════════════════════════
+       INIT — load data & wire everything
+    ════════════════════════════════════════ */
+    async function loadAllData() {
+      const [cs, mr, cd] = await Promise.all([fetchCityStats(), fetchModelResults(), fetchClusterData()]);
+      if (cs) {
+        renderMapMarkers(S.currentMonth);
+        populateCityDropdowns();
+      }
+      if (mr) renderAboutMetrics();
+      if (cd) renderClusters();
+
+      // Load le_classes from model-results
+      if (mr && mr.training_summary && mr.training_summary.selected_features) {
+        // le_classes loaded separately
+      }
+      try {
+        const r = await fetch('/api/city-stats');
+        // use city names dynamically from city stats to build precise label encoding map
+        if (S.cityStats) {
+          const allCities = Object.keys(S.cityStats).sort();
+          allCities.forEach((c, i) => S.leClasses[c] = i);
+        }
+      } catch (e) { }
+    }
+
+    function populateCityDropdowns() {
+      if (!S.cityStats) return;
+      const cities = Object.keys(S.cityStats).sort();
+      ['pred-city', 'compare-a', 'compare-b'].forEach((id, idx) => {
+        const sel = document.getElementById(id);
+        if (sel.options.length > 0) sel.innerHTML = ''; // clear existing
+        cities.forEach((c, i) => {
+          const o = document.createElement('option');
+          o.value = c; o.textContent = c;
+          if (idx === 0 && i === 0) o.selected = true;
+          if (idx === 1 && i === 0) o.selected = true;
+          if (idx === 2 && i === Math.min(1, cities.length - 1)) o.selected = true;
+          sel.appendChild(o);
+        });
+      });
+    }
+
+    document.addEventListener('DOMContentLoaded', async () => {
+      startClock();
+      initNav();
+      initMap();
+      initMapLayerToggle();
+      initMapControls();
+      initPredictForm();
+      initCompareTab();
+      initRetrainBtn();
+      await loadAllData();
+      // Initial what-if with default city
+      setTimeout(runWhatIf, 800);
+    });
+  </script>
+
+  <!-- ═══════════════════════════ CHATBOT WIDGET ═══════════════════════════ -->
+  <style>
+    #chat-fab {
+      position: fixed;
+      bottom: 28px;
+      right: 28px;
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #2563EB, #0891B2);
+      border: none;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 24px;
+      box-shadow: 0 4px 20px rgba(37, 99, 235, .45), 0 2px 8px rgba(0, 0, 0, .25);
+      z-index: 9999;
+      transition: transform .3s cubic-bezier(.34, 1.56, .64, 1), box-shadow .25s;
+    }
+
+    #chat-fab:hover {
+      transform: scale(1.12);
+    }
+
+    #chat-fab.open {
+      transform: rotate(15deg) scale(1.05);
+    }
+
+    #chat-badge {
+      position: absolute;
+      top: -2px;
+      right: -2px;
+      background: #ef4444;
+      color: #fff;
+      font-size: 10px;
+      font-weight: 700;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 2px solid var(--ds-bg);
+      animation: badgePulse 2s infinite;
+    }
+
+    @keyframes badgePulse {
+
+      0%,
+      100% {
+        transform: scale(1);
+      }
+
+      50% {
+        transform: scale(1.18);
+      }
+    }
+
+    #chat-panel {
+      position: fixed;
+      bottom: 96px;
+      right: 28px;
+      width: 380px;
+      height: 560px;
+      border-radius: 20px;
+      display: flex;
+      flex-direction: column;
+      z-index: 9998;
+      overflow: hidden;
+      transform: scale(.85) translateY(30px);
+      opacity: 0;
+      pointer-events: none;
+      transition: transform .3s cubic-bezier(.34, 1.56, .64, 1), opacity .25s ease;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, .35), 0 0 0 1px var(--ds-border);
+    }
+
+    html:not([data-theme="dark"]) #chat-panel {
+      background: #fff;
+    }
+
+    html[data-theme="dark"] #chat-panel {
+      background: #1E293B;
+    }
+
+    #chat-panel.visible {
+      transform: scale(1) translateY(0);
+      opacity: 1;
+      pointer-events: all;
+    }
+
+    #chat-hdr {
+      padding: 14px 16px 12px;
+      background: linear-gradient(135deg, #1e40af, #0891B2);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    #chat-av {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, .2);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      flex-shrink: 0;
+    }
+
+    #chat-nm {
+      font-weight: 700;
+      font-size: 14px;
+      color: #fff;
+      font-family: 'Inter', sans-serif;
+    }
+
+    #chat-st {
+      font-size: 11px;
+      color: rgba(255, 255, 255, .75);
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-family: 'Inter', sans-serif;
+    }
+
+    #chat-std {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #4ade80;
+      animation: pulse-dot 2s infinite;
+    }
+
+    #chat-cls {
+      background: rgba(255, 255, 255, .15);
+      border: none;
+      border-radius: 8px;
+      color: #fff;
+      cursor: pointer;
+      width: 28px;
+      height: 28px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 15px;
+      margin-left: auto;
+      transition: background .2s;
+    }
+
+    #chat-cls:hover {
+      background: rgba(255, 255, 255, .28);
+    }
+
+    #chat-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      padding: 8px 12px 6px;
+      flex-shrink: 0;
+      border-bottom: 1px solid var(--ds-border);
+    }
+
+    html:not([data-theme="dark"]) #chat-chips {
+      background: #F8FAFC;
+    }
+
+    html[data-theme="dark"] #chat-chips {
+      background: #0F172A;
+    }
+
+    .cc {
+      font-size: 11px;
+      padding: 3px 9px;
+      border-radius: 20px;
+      border: 1px solid var(--ds-border);
+      cursor: pointer;
+      font-family: 'Inter', sans-serif;
+      font-weight: 500;
+      transition: all .2s;
+      white-space: nowrap;
+    }
+
+    html:not([data-theme="dark"]) .cc {
+      background: #fff;
+      color: #475569;
+    }
+
+    html[data-theme="dark"] .cc {
+      background: #243347;
+      color: #94A3B8;
+    }
+
+    .cc:hover {
+      border-color: #2563EB;
+      color: #2563EB;
+      background: rgba(37, 99, 235, .08);
+    }
+
+    #chat-msgs {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      scroll-behavior: smooth;
+    }
+
+    #chat-msgs::-webkit-scrollbar {
+      width: 3px;
+    }
+
+    #chat-msgs::-webkit-scrollbar-thumb {
+      background: var(--ds-border2);
+      border-radius: 3px;
+    }
+
+    .cm {
+      display: flex;
+      gap: 7px;
+      align-items: flex-end;
+    }
+
+    .cm.u {
+      flex-direction: row-reverse;
+    }
+
+    .cav {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      flex-shrink: 0;
+    }
+
+    .cav.b {
+      background: linear-gradient(135deg, #1e40af, #0891B2);
+    }
+
+    .cav.u {
+      background: linear-gradient(135deg, #7c3aed, #ec4899);
+    }
+
+    .cb {
+      max-width: 84%;
+      padding: 9px 13px;
+      border-radius: 15px;
+      font-size: 13px;
+      line-height: 1.55;
+      font-family: 'Inter', sans-serif;
+      word-break: break-word;
+    }
+
+    .cb.b {
+      border-bottom-left-radius: 3px;
+    }
+
+    html:not([data-theme="dark"]) .cb.b {
+      background: #F1F5F9;
+      color: #0F172A;
+    }
+
+    html[data-theme="dark"] .cb.b {
+      background: #243347;
+      color: #F1F5F9;
+    }
+
+    .cb.u {
+      background: linear-gradient(135deg, #2563EB, #0891B2);
+      color: #fff;
+      border-bottom-right-radius: 3px;
+    }
+
+    .cb strong {
+      font-weight: 700;
+    }
+
+    .cb em {
+      font-style: italic;
+    }
+
+    .cb code {
+      font-family: monospace;
+      font-size: 11px;
+      background: rgba(0, 0, 0, .1);
+      padding: 1px 4px;
+      border-radius: 3px;
+    }
+
+    html[data-theme="dark"] .cb.b code {
+      background: rgba(255, 255, 255, .1);
+    }
+
+    .cb ul,
+    .cb ol {
+      padding-left: 15px;
+      margin: 3px 0;
+    }
+
+    .cb li {
+      margin: 2px 0;
+    }
+
+    .cb table {
+      font-size: 11px;
+      border-collapse: collapse;
+      margin: 4px 0;
+      width: 100%;
+    }
+
+    .cb th,
+    .cb td {
+      padding: 3px 7px;
+      border: 1px solid rgba(148, 163, 184, .3);
+      text-align: left;
+    }
+
+    .cb th {
+      font-weight: 600;
+      background: rgba(37, 99, 235, .1);
+    }
+
+    .csb {
+      font-size: 9px;
+      padding: 1px 5px;
+      border-radius: 8px;
+      font-weight: 600;
+      margin-top: 3px;
+      display: inline-block;
+      opacity: .6;
+    }
+
+    .csb.g {
+      background: rgba(37, 99, 235, .12);
+      color: #2563EB;
+    }
+
+    .csb.l {
+      background: rgba(5, 150, 105, .12);
+      color: #059669;
+    }
+
+    .td-w {
+      display: flex;
+      gap: 5px;
+      align-items: center;
+      padding: 10px 13px;
+    }
+
+    .td {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #2563EB;
+      animation: tdB 1.2s infinite;
+    }
+
+    .td:nth-child(2) {
+      animation-delay: .2s;
+    }
+
+    .td:nth-child(3) {
+      animation-delay: .4s;
+    }
+
+    @keyframes tdB {
+
+      0%,
+      60%,
+      100% {
+        transform: translateY(0);
+        opacity: .4;
+      }
+
+      30% {
+        transform: translateY(-7px);
+        opacity: 1;
+      }
+    }
+
+    #chat-iw {
+      display: flex;
+      align-items: flex-end;
+      gap: 7px;
+      padding: 10px 12px;
+      border-top: 1px solid var(--ds-border);
+      flex-shrink: 0;
+    }
+
+    html:not([data-theme="dark"]) #chat-iw {
+      background: #fff;
+    }
+
+    html[data-theme="dark"] #chat-iw {
+      background: #1E293B;
+    }
+
+    #chat-in {
+      flex: 1;
+      background: var(--ds-surface2) !important;
+      border: 1.5px solid var(--ds-border) !important;
+      border-radius: 11px !important;
+      padding: 8px 12px !important;
+      font-size: 13px !important;
+      font-family: 'Inter', sans-serif !important;
+      color: var(--ds-text) !important;
+      resize: none;
+      outline: none;
+      max-height: 90px;
+      line-height: 1.4;
+      overflow-y: auto;
+      transition: border-color .2s !important;
+    }
+
+    #chat-in:focus {
+      border-color: #2563EB !important;
+    }
+
+    #chat-in::placeholder {
+      color: var(--ds-text3) !important;
+    }
+
+    #chat-snd {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: #2563EB;
+      border: none;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 15px;
+      color: #fff;
+      flex-shrink: 0;
+      transition: transform .2s, background .2s;
+      box-shadow: 0 2px 8px rgba(37, 99, 235, .35);
+    }
+
+    #chat-snd:hover {
+      background: #1D4ED8;
+      transform: scale(1.1);
+    }
+
+    #chat-snd:disabled {
+      opacity: .35;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    #chat-kn {
+      font-size: 9.5px;
+      text-align: center;
+      padding: 3px 10px 0;
+      color: var(--ds-text3);
+      font-family: 'Inter', sans-serif;
+      flex-shrink: 0;
+    }
+
+    #chat-kn a {
+      color: #2563EB;
+      text-decoration: none;
+    }
+
+    #chat-kn a:hover {
+      text-decoration: underline;
+    }
+  </style>
+
+  <button id="chat-fab" title="Chat with AQI Assist">🌬️<span id="chat-badge">1</span></button>
+
+  <div id="chat-panel">
+    <div id="chat-hdr">
+      <div id="chat-av">🌬️</div>
+      <div style="flex:1">
+        <div id="chat-nm">AQI Assist</div>
+        <div id="chat-st"><span id="chat-std"></span><span>Online &middot; AI-powered</span></div>
+      </div>
+      <button id="chat-cls" title="Close">&#10005;</button>
+    </div>
+    <div id="chat-chips">
+      <span class="cc" onclick="chatSend('What is AQI?')">What is AQI?</span>
+      <span class="cc" onclick="chatSend('How to protect myself from air pollution?')">&#128567; Precautions</span>
+      <span class="cc" onclick="chatSend('Which city has the highest AQI in the dataset?')">&#127961;&#65039; Worst
+        city</span>
+      <span class="cc" onclick="chatSend('What is PM2.5 and why is it dangerous?')">PM2.5</span>
+      <span class="cc" onclick="chatSend('WHO air quality guidelines and India NAAQS limits')">&#128203; WHO
+        limits</span>
+      <span class="cc" onclick="chatSend('How does the KNN machine learning model work?')">&#129302; ML Models</span>
+    </div>
+    <div id="chat-msgs"></div>
+    <div id="chat-kn">&#128161; Set <code>GEMINI_API_KEY</code> env var for full AI &middot; <a
+        href="https://aistudio.google.com/app/apikey" target="_blank">Get free key &#8599;</a></div>
+    <div id="chat-iw">
+      <textarea id="chat-in" rows="1" placeholder="Ask about AQI, health, cities&#8230;" maxlength="600"></textarea>
+      <button id="chat-snd" title="Send">&#10148;</button>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var fab = document.getElementById('chat-fab'),
+        panel = document.getElementById('chat-panel'),
+        msgs = document.getElementById('chat-msgs'),
+        inp = document.getElementById('chat-in'),
+        snd = document.getElementById('chat-snd'),
+        badge = document.getElementById('chat-badge'),
+        chips = document.getElementById('chat-chips');
+      var open = false, busy = false, hist = [];
+
+      fab.addEventListener('click', function () {
+        open = !open;
+        if (open) { panel.classList.add('visible'); fab.classList.add('open'); badge.style.display = 'none'; setTimeout(function () { inp.focus(); }, 300); }
+        else { panel.classList.remove('visible'); fab.classList.remove('open'); }
+      });
+      document.getElementById('chat-cls').addEventListener('click', function () {
+        open = false; panel.classList.remove('visible'); fab.classList.remove('open');
+      });
+
+      addBot("&#128075; Hi! I'm **AQI Assist**, your air quality expert!\n\nI can answer about:\n- &#127960; City AQI data from the dashboard dataset\n- &#128567; Health precautions & care measures\n- &#127981; Pollutants: PM2.5, NO2, SO2, CO, O3\n- &#129302; ML models powering this dashboard\n- &#128203; WHO & India NAAQS standards\n\nWhat would you like to know?", "l");
+
+      inp.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); go(); } });
+      snd.addEventListener('click', go);
+      inp.addEventListener('input', function () { inp.style.height = 'auto'; inp.style.height = Math.min(inp.scrollHeight, 90) + 'px'; });
+
+      function go() { var m = inp.value.trim(); if (!m || busy) return; chatSend(m); }
+
+      window.chatSend = function (msg) {
+        if (!msg || busy) return;
+        chips.style.display = 'none';
+        addUser(msg); hist.push({ role: 'user', text: msg });
+        inp.value = ''; inp.style.height = 'auto';
+        var td = addTyping(); snd.disabled = true; busy = true;
+        fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: msg, history: hist.slice(-10) }) })
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            td.remove(); busy = false; snd.disabled = false;
+            if (d.error) { addBot('&#9888;&#65039; ' + d.error, 'l'); }
+            else { addBot(d.answer, d.source === 'gemini' ? 'g' : 'l'); hist.push({ role: 'assistant', text: d.answer }); }
+          })
+          .catch(function (e) { td.remove(); busy = false; snd.disabled = false; addBot('&#9888;&#65039; Connection error. Is the server running?', 'l'); });
+      };
+
+      function addUser(t) {
+        var d = document.createElement('div'); d.className = 'cm u';
+        d.innerHTML = '<div class="cav u">&#128100;</div><div class="cb u">' + esc(t) + '</div>';
+        msgs.appendChild(d); scrollBot();
+      }
+      function addBot(t, src) {
+        var d = document.createElement('div'); d.className = 'cm';
+        var b = src === 'g' ? '<span class="csb g">&#10024; Gemini AI</span>' : '<span class="csb l">&#9889; Smart mode</span>';
+        d.innerHTML = '<div class="cav b">&#127758;</div><div><div class="cb b">' + renderMd(t) + '</div>' + b + '</div>';
+        msgs.appendChild(d); scrollBot();
+      }
+      function addTyping() {
+        var d = document.createElement('div'); d.className = 'cm';
+        d.innerHTML = '<div class="cav b">&#127758;</div><div class="cb b td-w"><span class="td"></span><span class="td"></span><span class="td"></span></div>';
+        msgs.appendChild(d); scrollBot(); return d;
+      }
+      function scrollBot() { msgs.scrollTop = msgs.scrollHeight; }
+      function esc(t) { return t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+
+      function renderMd(raw) {
+        var lines = raw.split('\n'), out = [], inUl = false, inTable = false, tableHead = true;
+        for (var i = 0; i < lines.length; i++) {
+          var l = lines[i];
+          if (/^\|/.test(l)) {
+            var cells = l.replace(/^\||\|$/g, '').split('|').map(function (c) { return c.trim(); });
+            if (cells.every(function (c) { return /^[-: ]+$/.test(c); })) { tableHead = false; continue; }
+            if (!inTable) { out.push('<table>'); inTable = true; tableHead = true; }
+            if (tableHead) { out.push('<tr>' + cells.map(function (c) { return '<th>' + inl(c) + '</th>'; }).join('') + '</tr>'); tableHead = false; }
+            else { out.push('<tr>' + cells.map(function (c) { return '<td>' + inl(c) + '</td>'; }).join('') + '</tr>'); }
+            continue;
+          } else if (inTable) { out.push('</table>'); inTable = false; }
+          if (/^[-*]\s/.test(l) || /^\d+\.\s/.test(l)) {
+            if (!inUl) { out.push('<ul>'); inUl = true; }
+            out.push('<li>' + inl(l.replace(/^[-*\d.]+\s/, '')) + '</li>');
+          } else {
+            if (inUl) { out.push('</ul>'); inUl = false; }
+            var tr = l.trim();
+            if (tr === '') { out.push('<br/>'); }
+            else if (/^###/.test(l)) { out.push('<p style="margin:4px 0"><strong>' + inl(l.replace(/^###\s?/, '')) + '</strong></p>'); }
+            else if (/^##/.test(l)) { out.push('<p style="margin:4px 0"><strong>' + inl(l.replace(/^##\s?/, '')) + '</strong></p>'); }
+            else { out.push('<p style="margin:2px 0">' + inl(l) + '</p>'); }
+          }
+        }
+        if (inUl) out.push('</ul>'); if (inTable) out.push('</table>');
+        return out.join('');
+      }
+      function inl(t) {
+        return t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+          .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+          .replace(/\*(.+?)\*/g, '<em>$1</em>')
+          .replace(/`([^`]+)`/g, '<code>$1</code>');
+      }
+    })();
+  </script>
+
+</body>
+
+</html>

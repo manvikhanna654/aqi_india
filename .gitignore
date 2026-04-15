@@ -1,0 +1,8 @@
+.env
+__pycache__/
+*.pkl
+*.pyc
+uploads/
+data/
+models/
+city_day.csv
